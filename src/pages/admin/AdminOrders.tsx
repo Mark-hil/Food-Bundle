@@ -620,6 +620,16 @@ export default function AdminOrders() {
                             : 'Semester Sub'}
                         </span>
                       )}
+                      {order.notes?.includes('[VIP AMBASSADOR PRIORITY]') && (
+                        <span className="inline-block mt-1 ml-1 px-2 py-0.5 bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold rounded uppercase tracking-wider">
+                          ⚡ VIP Priority
+                        </span>
+                      )}
+                      {order.notes?.includes('[MILESTONE FREEBIE:') && (
+                        <span className="inline-block mt-1 ml-1 px-2 py-0.5 bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-extrabold rounded uppercase tracking-wider">
+                          🎁 Free Add-on Pack
+                        </span>
+                      )}
                     </td>
                     <td className="px-6 py-4">
                       <p className="text-sm text-slate-900">{order.quantity}</p>

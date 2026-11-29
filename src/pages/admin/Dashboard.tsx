@@ -175,20 +175,7 @@ export default function AdminDashboard() {
       if (showSpinner) setLoading(true);
       setIsSyncing(true);
 
-      // 1. Fetch system delivery fee setting
-      try {
-        const { data: settingsData } = await supabase
-          .from('system_settings')
-          .select('value')
-          .eq('key', 'delivery_fee')
-          .maybeSingle();
-        if (settingsData?.value) {
-          const fee = Number(settingsData.value);
-          if (!isNaN(fee) && fee > 0) setDeliveryFeeRate(fee);
-        }
-      } catch (e) {}
-
-      // 2. Fetch all datasets in parallel
+      // 1. Fetch all datasets in parallel
       const [
         ordersRes,
         guestOrdersRes,

@@ -65,6 +65,19 @@ export default function Checkout() {
   const [loyaltyRedemptionRatio, setLoyaltyRedemptionRatio] = useState(100);
   const [loyaltyMinPointsToRedeem, setLoyaltyMinPointsToRedeem] = useState(500);
   const [customItems, setCustomItems] = useState<string[]>([]);
+  const [ambassadorPerks, setAmbassadorPerks] = useState<{
+    confirmedOrders: number;
+    isOfficialAmbassador: boolean;
+    hasUnclaimedFreeAddon: boolean;
+    hasVipFreeDelivery: boolean;
+    hasPriorityPacking: boolean;
+  }>({
+    confirmedOrders: 0,
+    isOfficialAmbassador: false,
+    hasUnclaimedFreeAddon: false,
+    hasVipFreeDelivery: false,
+    hasPriorityPacking: false,
+  });
   
   // Delivery Zones 2-Tier State
   const [deliveryZones, setDeliveryZones] = useState<DeliveryZone[]>([]);
@@ -111,6 +124,7 @@ export default function Checkout() {
     if (user) {
       loadLoyaltyPoints();
       loadProfilePhone();
+      loadAmbassadorPerks();
     }
   }, [user]);
 
@@ -259,6 +273,66 @@ export default function Checkout() {
     }
   };
 
+  const loadAmbassadorPerks = async () => {
+    if (!user) return;
+    try {
+      const { data: prof } = await supabase
+        .from('profiles')
+        .select('referral_code')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      const code = prof?.referral_code?.trim().toUpperCase();
+      if (!code) return;
+
+      const [promoRes, regCountRes, guestCountRes, settingsRes] = await Promise.all([
+        supabase
+          .from('promo_codes')
+          .select('is_official_ambassador, claimed_milestones, description')
+          .eq('code', code)
+          .maybeSingle(),
+        supabase
+          .from('orders')
+          .select('id', { count: 'exact', head: true })
+          .eq('promo_code', code)
+          .not('status', 'in', '("pending","cancelled")'),
+        supabase
+          .from('guest_orders')
+          .select('id', { count: 'exact', head: true })
+          .eq('promo_code', code)
+          .not('status', 'in', '("pending","cancelled")'),
+        supabase
+          .from('system_settings')
+          .select('referral_free_addon_min_orders, referral_free_delivery_min_orders, referral_enable_free_addon, referral_enable_vip_free_delivery')
+          .eq('id', 1)
+          .maybeSingle(),
+      ]);
+
+      const confirmedOrders = (regCountRes.count || 0) + (guestCountRes.count || 0);
+      const isOfficial =
+        Boolean(promoRes.data?.is_official_ambassador) ||
+        String(promoRes.data?.description || '').toLowerCase().startsWith('campus ambassador');
+      const claimed: string[] = Array.isArray(promoRes.data?.claimed_milestones)
+        ? promoRes.data.claimed_milestones
+        : [];
+
+      const addonMin = Number(settingsRes.data?.referral_free_addon_min_orders ?? 3);
+      const freeDelivMin = Number(settingsRes.data?.referral_free_delivery_min_orders ?? 5);
+      const allowAddon = settingsRes.data?.referral_enable_free_addon ?? true;
+      const allowFreeDeliv = settingsRes.data?.referral_enable_vip_free_delivery ?? true;
+
+      setAmbassadorPerks({
+        confirmedOrders,
+        isOfficialAmbassador: isOfficial,
+        hasUnclaimedFreeAddon: Boolean(allowAddon) && confirmedOrders >= addonMin && !claimed.includes('free_addon_3'),
+        hasVipFreeDelivery: Boolean(allowFreeDeliv) && (confirmedOrders >= freeDelivMin || isOfficial),
+        hasPriorityPacking: isOfficial || confirmedOrders >= addonMin,
+      });
+    } catch (err) {
+      console.error('Error loading ambassador checkout perks:', err);
+    }
+  };
+
   const applyPromoCode = async () => {
     if (!promoCode.trim()) {
       setPromoError('Please enter a promo code');
@@ -378,7 +452,7 @@ export default function Checkout() {
       const baseDeliveryCost = deliveryFee * deliveryCount;
       const subtotal = Number(bundle.price) * quantity * (isSubscription ? 3 : 1);
 
-      const isFreeDelivery = subtotal >= freeDeliveryThreshold;
+      const isFreeDelivery = subtotal >= freeDeliveryThreshold || ambassadorPerks.hasVipFreeDelivery;
       const subDeliveryDiscount = (!isFreeDelivery && isSubscription) ? baseDeliveryCost * (subDeliveryDiscountPercent / 100) : 0;
       const freeDeliveryDiscount = isFreeDelivery ? baseDeliveryCost : 0;
       
@@ -390,6 +464,12 @@ export default function Checkout() {
 
       const pointsEarned = Math.floor(totalAmount / loyaltyEarnStepAmount) * loyaltyEarnStepPoints;
 
+      const notePrefixes: string[] = [];
+      if (isSubscription) notePrefixes.push('[SEMESTER SUBSCRIPTION: Delivery 1 of 3]');
+      if (ambassadorPerks.hasPriorityPacking) notePrefixes.push('[VIP AMBASSADOR PRIORITY]');
+      if (ambassadorPerks.hasUnclaimedFreeAddon) notePrefixes.push('[MILESTONE FREEBIE: Free Indomie/Gari/Sugar Add-on Pack]');
+      const finalOrderNotes = [...notePrefixes, notes.trim()].filter(Boolean).join(' ').trim() || null;
+
       const pickupPin = Math.floor(1000 + Math.random() * 9000).toString();
       const { data: orderId, error: rpcError } = await supabase.rpc('place_order', {
         p_student_id: user.id,
@@ -399,7 +479,7 @@ export default function Checkout() {
         p_delivery_address: computedAddress,
         p_delivery_time: deliveryTime || null,
         p_delivery_date: deliveryDate || null,
-        p_notes: isSubscription ? `[SEMESTER SUBSCRIPTION: Delivery 1 of 3] ${notes}`.trim() : (notes || null),
+        p_notes: finalOrderNotes,
         p_pickup_pin: pickupPin,
         p_custom_items: customItems.length > 0 ? customItems : null,
         p_delivery_phone: deliveryPhone || profile?.phone || null,
@@ -412,6 +492,10 @@ export default function Checkout() {
       });
 
       if (rpcError) throw rpcError;
+
+      if (ambassadorPerks.hasUnclaimedFreeAddon) {
+        void supabase.rpc('claim_referral_milestone', { p_milestone_key: 'free_addon_3' });
+      }
 
       void notifyOrderSms({
         type: 'INSERT',
@@ -447,7 +531,7 @@ export default function Checkout() {
   const baseDeliveryCost = deliveryFee * deliveryCount;
   const subtotal = Number(bundle.price) * quantity * (isSubscription ? 3 : 1);
 
-  const isFreeDelivery = subtotal >= freeDeliveryThreshold;
+  const isFreeDelivery = subtotal >= freeDeliveryThreshold || ambassadorPerks.hasVipFreeDelivery;
   const subDeliveryDiscount = (!isFreeDelivery && isSubscription) ? baseDeliveryCost * (subDeliveryDiscountPercent / 100) : 0;
   const freeDeliveryDiscount = isFreeDelivery ? baseDeliveryCost : 0;
   
@@ -847,8 +931,26 @@ export default function Checkout() {
 
               {freeDeliveryDiscount > 0 && (
                 <div className="flex justify-between text-emerald-400 font-bold bg-emerald-500/10 px-3 py-1.5 rounded-lg border border-emerald-500/20">
-                  <span className="flex items-center gap-1">🎉 Free Delivery Triggered!</span>
+                  <span className="flex items-center gap-1">
+                    {ambassadorPerks.hasVipFreeDelivery
+                      ? '👑 Ambassador VIP Free Delivery!'
+                      : '🎉 Free Delivery Triggered!'}
+                  </span>
                   <span>-GH₵ {freeDeliveryDiscount.toFixed(2)}</span>
+                </div>
+              )}
+
+              {ambassadorPerks.hasPriorityPacking && (
+                <div className="flex justify-between text-amber-300 font-bold bg-amber-500/10 px-3 py-1.5 rounded-lg border border-amber-500/20 text-xs">
+                  <span>⚡ VIP Ambassador Priority Packing</span>
+                  <span>ACTIVE</span>
+                </div>
+              )}
+
+              {ambassadorPerks.hasUnclaimedFreeAddon && (
+                <div className="flex justify-between text-emerald-300 font-bold bg-emerald-500/15 px-3 py-1.5 rounded-lg border border-emerald-500/30 text-xs">
+                  <span>🎁 3-Order Milestone Free Add-on Pack</span>
+                  <span>INCLUDED FREE</span>
                 </div>
               )}
 

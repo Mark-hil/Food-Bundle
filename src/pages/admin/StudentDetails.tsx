@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from '../../lib/navigation';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
-import { ArrowLeft, Mail, Calendar, Phone, MapPin, ShoppingBag, ShieldCheck, Crown, Truck, Headset, PackageCheck, GraduationCap, X, Check, AlertTriangle, LucideIcon } from 'lucide-react';
+import { ArrowLeft, Mail, Calendar, Phone, MapPin, ShoppingBag, ShieldCheck, Crown, Truck, Headset, PackageCheck, GraduationCap, X, Check, AlertTriangle, Gift, LucideIcon } from 'lucide-react';
 
 type RoleOption = 'student' | 'driver' | 'support' | 'packer' | 'admin' | 'super_admin';
 
@@ -81,6 +81,16 @@ export default function StudentDetails() {
   const [showRoleModal, setShowRoleModal] = useState(false);
   const [selectedRole, setSelectedRole] = useState<RoleOption>('student');
   const [updatingRole, setUpdatingRole] = useState(false);
+
+  // Campus Ambassador modal state
+  const [showAmbassadorModal, setShowAmbassadorModal] = useState(false);
+  const [ambassadorPromo, setAmbassadorPromo] = useState<any>(null);
+  const [ambCode, setAmbCode] = useState('');
+  const [ambHallOrNote, setAmbHallOrNote] = useState('');
+  const [ambPhone, setAmbPhone] = useState('');
+  const [ambDiscount, setAmbDiscount] = useState('10.00');
+  const [ambCommission, setAmbCommission] = useState('15.00');
+  const [savingAmbassador, setSavingAmbassador] = useState(false);
   
   const studentId = location.pathname.split('/').pop();
 
@@ -104,15 +114,51 @@ export default function StudentDetails() {
 
       setStudent(studentData);
       setSelectedRole(studentData.role || 'student');
+      setAmbPhone(studentData.phone || '');
 
-      const { data: ordersData, error: ordersError } = await supabase
-        .from('orders')
-        .select('*')
-        .eq('student_id', studentId)
-        .order('created_at', { ascending: false });
+      const [ordersRes, settingsRes] = await Promise.all([
+        supabase
+          .from('orders')
+          .select('*')
+          .eq('student_id', studentId)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('system_settings')
+          .select('referral_buyer_discount, referral_commission_per_order')
+          .eq('id', 1)
+          .maybeSingle(),
+      ]);
 
-      if (ordersError) throw ordersError;
-      setOrders(ordersData || []);
+      if (ordersRes.error) throw ordersRes.error;
+      setOrders(ordersRes.data || []);
+
+      const defaultDisc = Number(settingsRes.data?.referral_buyer_discount ?? 10).toFixed(2);
+      const defaultComm = Number(settingsRes.data?.referral_commission_per_order ?? 15).toFixed(2);
+      setAmbDiscount(defaultDisc);
+      setAmbCommission(defaultComm);
+
+      if (studentData.referral_code) {
+        setAmbCode(studentData.referral_code.toUpperCase());
+        const { data: promoData } = await supabase
+          .from('promo_codes')
+          .select('*')
+          .eq('code', studentData.referral_code.toUpperCase())
+          .maybeSingle();
+        if (promoData) {
+          setAmbassadorPromo(promoData);
+          setAmbDiscount(Number(promoData.discount_value ?? defaultDisc).toFixed(2));
+          setAmbCommission(Number(promoData.commission_per_order ?? defaultComm).toFixed(2));
+          setAmbPhone(promoData.ambassador_phone || studentData.phone || '');
+          setAmbHallOrNote(promoData.ambassador_hall || '');
+        }
+      } else {
+        const cleanFirst = (studentData.full_name || 'STUDENT')
+          .split(/\s+/)[0]
+          .replace(/[^a-zA-Z0-9]/g, '')
+          .toUpperCase()
+          .slice(0, 8) || 'KNUST';
+        setAmbCode(`${cleanFirst}10`);
+      }
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -159,6 +205,117 @@ export default function StudentDetails() {
       setError(err.message || 'Failed to update role');
     } finally {
       setUpdatingRole(false);
+    }
+  };
+
+  const handleSaveAmbassador = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!student) return;
+    const cleanCode = ambCode.trim().toUpperCase();
+    if (cleanCode.length < 3) {
+      setError('Ambassador code must be at least 3 characters.');
+      return;
+    }
+
+    setSavingAmbassador(true);
+    setError('');
+    setSuccessMsg('');
+
+    try {
+      const displayName = ambHallOrNote.trim()
+        ? `${student.full_name} (${ambHallOrNote.trim()})`
+        : student.full_name || 'Campus Ambassador';
+
+      // 1. Update student profile with referral_code and phone
+      const { error: profErr } = await supabase
+        .from('profiles')
+        .update({
+          referral_code: cleanCode,
+          ...(ambPhone.trim() ? { phone: ambPhone.trim() } : {}),
+        })
+        .eq('id', student.id);
+
+      if (profErr) throw profErr;
+
+      // 2. Ensure base row exists in referrals table so student sees it in /referrals
+      const { data: existingRef } = await supabase
+        .from('referrals')
+        .select('id')
+        .eq('referrer_id', student.id)
+        .eq('referral_code', cleanCode)
+        .maybeSingle();
+
+      if (!existingRef) {
+        await supabase.from('referrals').insert({
+          referrer_id: student.id,
+          referral_code: cleanCode,
+        });
+      }
+
+      // 3. Upsert into promo_codes so it works at Checkout & tracks payouts in /admin/promos
+      const { data: promoRow, error: promoErr } = await supabase
+        .from('promo_codes')
+        .upsert(
+          {
+            code: cleanCode,
+            description: `Campus Ambassador (${displayName})`,
+            discount_type: 'fixed',
+            discount_value: parseFloat(ambDiscount) || 10,
+            is_active: true,
+            is_official_ambassador: true,
+            ambassador_hall: ambHallOrNote.trim() || null,
+            ambassador_name: displayName,
+            ambassador_phone: ambPhone.trim() || student.phone || null,
+            commission_per_order: parseFloat(ambCommission) || 15,
+          },
+          { onConflict: 'code' }
+        )
+        .select()
+        .single();
+
+      if (promoErr) throw promoErr;
+
+      setStudent({ ...student, referral_code: cleanCode, phone: ambPhone.trim() || student.phone });
+      setAmbassadorPromo(promoRow);
+      setShowAmbassadorModal(false);
+      setSuccessMsg(`${student.full_name} is now active as a Campus Ambassador with code ${cleanCode}!`);
+      setTimeout(() => setSuccessMsg(''), 5000);
+    } catch (err: any) {
+      setError(err.message || 'Failed to assign Campus Ambassador code');
+    } finally {
+      setSavingAmbassador(false);
+    }
+  };
+
+  const handleRevokeAmbassador = async () => {
+    if (!student || !student.referral_code) return;
+    setSavingAmbassador(true);
+    setError('');
+    setSuccessMsg('');
+    try {
+      const code = student.referral_code.toUpperCase();
+      const { data: promoRow, error: promoErr } = await supabase
+        .from('promo_codes')
+        .update({
+          is_official_ambassador: false,
+          ambassador_hall: null,
+          description: `Student Referral Code (${student.full_name || 'Student'})`,
+          discount_value: parseFloat(ambDiscount) || 10,
+          commission_per_order: parseFloat(ambCommission) || 15,
+        })
+        .eq('code', code)
+        .select()
+        .maybeSingle();
+
+      if (promoErr) throw promoErr;
+      setAmbassadorPromo(promoRow);
+      setShowAmbassadorModal(false);
+      setSuccessMsg(`Official Campus Ambassador status revoked for ${student.full_name} (reverted to standard Student Referrer).`);
+      setTimeout(() => setSuccessMsg(''), 5000);
+    } catch (err: any) {
+      setError(err.message || 'Failed to revoke ambassador status');
+    } finally {
+      setSavingAmbassador(false);
     }
   };
 
@@ -270,6 +427,12 @@ export default function StudentDetails() {
                     <RoleIcon size={14} />
                     {roleInfo.label}
                   </span>
+                  {student?.referral_code && (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                      <Gift size={13} className="text-amber-600" />
+                      Ambassador Code: {student.referral_code}
+                    </span>
+                  )}
                   {isSelf && (
                     <span className="text-xs font-medium bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full">
                       Current Account
@@ -279,8 +442,17 @@ export default function StudentDetails() {
               </div>
             </div>
 
-            {/* Role Management Actions */}
-            <div className="w-full sm:w-auto flex flex-col sm:items-end gap-2">
+            {/* Role & Ambassador Management Actions */}
+            <div className="w-full sm:w-auto flex flex-col sm:flex-row sm:items-center gap-2">
+              {isAdmin && !isSupport && !isPacker && (
+                <button
+                  onClick={() => setShowAmbassadorModal(true)}
+                  className="w-full sm:w-auto px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold rounded-xl transition shadow-sm flex items-center justify-center gap-2"
+                >
+                  <Gift size={16} />
+                  {student?.referral_code ? 'Edit Ambassador Code' : 'Make Campus Ambassador'}
+                </button>
+              )}
               {canManageThisRole ? (
                 <button
                   onClick={() => {
@@ -409,6 +581,147 @@ export default function StudentDetails() {
           )}
         </div>
       </div>
+
+      {/* Campus Ambassador Assignment Modal */}
+      {showAmbassadorModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+                  <Gift className="w-5 h-5 text-amber-500" />
+                  {student?.referral_code ? 'Edit Campus Ambassador' : 'Assign Campus Ambassador'}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Links an ambassador code directly to {student?.full_name}&apos;s student account
+                </p>
+              </div>
+              <button
+                onClick={() => setShowAmbassadorModal(false)}
+                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAmbassador} className="py-4 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  Ambassador Promo / Referral Code
+                </label>
+                <input
+                  type="text"
+                  value={ambCode}
+                  onChange={(e) => setAmbCode(e.target.value.toUpperCase())}
+                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl bg-slate-50 font-mono font-bold text-slate-900 uppercase focus:ring-2 focus:ring-amber-500 outline-none"
+                  placeholder="e.g. KOFI10"
+                  maxLength={20}
+                  required
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  This code will appear in {student?.full_name}&apos;s Referrals tab and work at Checkout.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Hall / Hostel (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={ambHallOrNote}
+                    onChange={(e) => setAmbHallOrNote(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 text-sm text-slate-900 focus:ring-2 focus:ring-amber-500 outline-none"
+                    placeholder="e.g. Unity Hall"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    MoMo Phone Number
+                  </label>
+                  <input
+                    type="tel"
+                    value={ambPhone}
+                    onChange={(e) => setAmbPhone(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 text-sm text-slate-900 focus:ring-2 focus:ring-amber-500 outline-none"
+                    placeholder="0244123456"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Buyer Discount (GH₵)
+                  </label>
+                  <input
+                    type="number"
+                    value={ambDiscount}
+                    onChange={(e) => setAmbDiscount(e.target.value)}
+                    step="0.50"
+                    min="0"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 text-sm font-bold text-slate-900 focus:ring-2 focus:ring-amber-500 outline-none"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Commission / Order (GH₵)
+                  </label>
+                  <input
+                    type="number"
+                    value={ambCommission}
+                    onChange={(e) => setAmbCommission(e.target.value)}
+                    step="0.50"
+                    min="0"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 text-sm font-bold text-emerald-700 focus:ring-2 focus:ring-amber-500 outline-none"
+                    required
+                  />
+                </div>
+              </div>
+
+              {ambassadorPromo && (
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900">
+                  Currently active in Promos with <strong>{ambassadorPromo.current_uses || 0}</strong> uses.
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-100">
+                {ambassadorPromo?.is_official_ambassador ? (
+                  <button
+                    type="button"
+                    onClick={handleRevokeAmbassador}
+                    disabled={savingAmbassador}
+                    className="px-3.5 py-2.5 text-xs font-bold text-red-600 hover:bg-red-50 border border-red-200 rounded-xl transition"
+                  >
+                    Revoke Ambassador
+                  </button>
+                ) : (
+                  <div />
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAmbassadorModal(false)}
+                    disabled={savingAmbassador}
+                    className="px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingAmbassador}
+                    className="px-5 py-2.5 text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-white rounded-xl transition shadow-md shadow-amber-500/20 disabled:opacity-50"
+                  >
+                    {savingAmbassador ? 'Saving...' : 'Activate Ambassador'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Role Assignment Modal */}
       {showRoleModal && (

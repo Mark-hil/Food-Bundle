@@ -7,7 +7,26 @@ if (!supabaseUrl || !supabaseAnonKey) {
   throw new Error('Missing Supabase environment variables');
 }
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  realtime: {
+    params: {
+      eventsPerSecond: 2,
+    },
+    reconnectAfterMs: (tries: number) => {
+      // Exponential backoff capped at 60s to prevent infinite rapid WebSocket spam when offline
+      return Math.min(60000, Math.pow(2, tries) * 2000);
+    },
+  },
+});
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('offline', () => {
+    supabase.realtime.disconnect();
+  });
+  window.addEventListener('online', () => {
+    supabase.realtime.connect();
+  });
+}
 
 export type Profile = {
   id: string;

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { User, Mail, Phone, Car as IdCard, Calendar, Edit2, X, Check, Loader2 } from 'lucide-react';
+import { User, Mail, Phone, Car as IdCard, Calendar, Edit2, X, Check, Loader2, Crown } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { Link } from '../lib/navigation';
 
 export default function Profile() {
   const { profile, refreshProfile } = useAuth();
@@ -202,7 +203,18 @@ export default function Profile() {
               </div>
               <div className="flex-1">
                 <p className="text-sm text-gray-400 mb-1">Account Type</p>
-                <p className="text-lg font-semibold text-white capitalize">{profile.role}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-lg font-semibold text-white capitalize">{profile.role}</p>
+                  {(profile as any).referral_code && (
+                    <Link
+                      to="/referrals"
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-amber-500/20 text-amber-300 border border-amber-400/40 hover:bg-amber-500/30 transition"
+                    >
+                      <Crown size={13} />
+                      Ambassador / Referrer Code: {(profile as any).referral_code}
+                    </Link>
+                  )}
+                </div>
               </div>
             </div>
           )}

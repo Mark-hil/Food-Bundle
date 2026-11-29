@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { TrendingUp, ShoppingCart, Clock, AlertCircle, Package, ArrowRight, Ghost } from 'lucide-react';
+import { TrendingUp, ShoppingCart, Clock, AlertCircle, Package, ArrowRight, Ghost, Crown } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
 import { Link } from '../../lib/navigation';
@@ -99,11 +99,29 @@ export default function Overview() {
   return (
     <div className="space-y-8 animate-fade-in-up">
       {/* Header section */}
-      <div>
-        <h1 className="text-3xl sm:text-4xl font-display font-bold text-white tracking-tight">
-          Welcome back, {profile?.full_name?.split(' ')[0] || user?.user_metadata?.full_name?.split(' ')[0] || 'Student'}! 👋
-        </h1>
-        <p className="text-slate-400 mt-2 text-lg">Here's a quick overview of your account</p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl sm:text-4xl font-display font-bold text-white tracking-tight">
+            Welcome back, {profile?.full_name?.split(' ')[0] || user?.user_metadata?.full_name?.split(' ')[0] || 'Student'}! 👋
+          </h1>
+          <p className="text-slate-400 mt-2 text-lg">Here's a quick overview of your account</p>
+        </div>
+        {(profile as any)?.referral_code && (
+          <Link
+            to="/referrals"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500/20 to-emerald-500/20 border border-amber-400/40 text-amber-300 hover:border-amber-400 transition self-start sm:self-auto"
+          >
+            <Crown size={18} className="text-amber-400" />
+            <div className="text-left">
+              <span className="block text-[10px] uppercase tracking-wider font-extrabold text-emerald-300">
+                Active Referrer / Ambassador
+              </span>
+              <span className="text-xs font-bold text-white font-mono">
+                Code: {(profile as any).referral_code} → View Perks
+              </span>
+            </div>
+          </Link>
+        )}
       </div>
 
       {/* Stats Grid */}

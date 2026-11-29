@@ -80,11 +80,11 @@ export default function DeliverySchedule() {
       try {
         const { data: settingsData } = await supabase
           .from('system_settings')
-          .select('value')
-          .eq('key', 'delivery_fee')
+          .select('delivery_charge')
+          .eq('id', 1)
           .maybeSingle();
-        if (settingsData?.value) {
-          const fee = Number(settingsData.value);
+        if (settingsData?.delivery_charge != null) {
+          const fee = Number(settingsData.delivery_charge);
           if (!isNaN(fee) && fee > 0) setDeliveryFeeRate(fee);
         }
       } catch (e) {

@@ -15,6 +15,11 @@ interface PromoCode {
   is_active: boolean;
   ambassador_name?: string | null;
   ambassador_phone?: string | null;
+  ambassador_hall?: string | null;
+  is_official_ambassador?: boolean;
+  payout_requested?: boolean;
+  payout_requested_at?: string | null;
+  store_credit_converted?: number;
   commission_per_order?: number;
   commission_paid?: number;
   created_at: string;
@@ -57,6 +62,16 @@ export default function PromoCodes() {
   const [defaultBuyerDiscount, setDefaultBuyerDiscount] = useState(10);
   const [defaultCommission, setDefaultCommission] = useState(15);
   const [minPayoutAmount, setMinPayoutAmount] = useState(45);
+  const [silverMinOrders, setSilverMinOrders] = useState(15);
+  const [silverBoost, setSilverBoost] = useState(5);
+  const [goldMinOrders, setGoldMinOrders] = useState(30);
+  const [goldBoost, setGoldBoost] = useState(10);
+  const [freeAddonMinOrders, setFreeAddonMinOrders] = useState(3);
+  const [freeDeliveryMinOrders, setFreeDeliveryMinOrders] = useState(5);
+  const [enableStoreCredit, setEnableStoreCredit] = useState(true);
+  const [enableFreeAddon, setEnableFreeAddon] = useState(true);
+  const [enableVipFreeDelivery, setEnableVipFreeDelivery] = useState(true);
+  const [enableLeaderboard, setEnableLeaderboard] = useState(true);
   const [savingRules, setSavingRules] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -91,7 +106,7 @@ export default function PromoCodes() {
           .not('status', 'in', '("pending","cancelled")'),
         supabase
           .from('system_settings')
-          .select('referral_buyer_discount, referral_commission_per_order, referral_min_payout_amount')
+          .select('*')
           .eq('id', 1)
           .maybeSingle(),
       ]);
@@ -108,6 +123,36 @@ export default function PromoCodes() {
         }
         if (settingsRes.data.referral_min_payout_amount != null) {
           setMinPayoutAmount(Number(settingsRes.data.referral_min_payout_amount));
+        }
+        if (settingsRes.data.referral_silver_min_orders != null) {
+          setSilverMinOrders(Number(settingsRes.data.referral_silver_min_orders));
+        }
+        if (settingsRes.data.referral_silver_boost != null) {
+          setSilverBoost(Number(settingsRes.data.referral_silver_boost));
+        }
+        if (settingsRes.data.referral_gold_min_orders != null) {
+          setGoldMinOrders(Number(settingsRes.data.referral_gold_min_orders));
+        }
+        if (settingsRes.data.referral_gold_boost != null) {
+          setGoldBoost(Number(settingsRes.data.referral_gold_boost));
+        }
+        if (settingsRes.data.referral_free_addon_min_orders != null) {
+          setFreeAddonMinOrders(Number(settingsRes.data.referral_free_addon_min_orders));
+        }
+        if (settingsRes.data.referral_free_delivery_min_orders != null) {
+          setFreeDeliveryMinOrders(Number(settingsRes.data.referral_free_delivery_min_orders));
+        }
+        if (settingsRes.data.referral_enable_store_credit != null) {
+          setEnableStoreCredit(Boolean(settingsRes.data.referral_enable_store_credit));
+        }
+        if (settingsRes.data.referral_enable_free_addon != null) {
+          setEnableFreeAddon(Boolean(settingsRes.data.referral_enable_free_addon));
+        }
+        if (settingsRes.data.referral_enable_vip_free_delivery != null) {
+          setEnableVipFreeDelivery(Boolean(settingsRes.data.referral_enable_vip_free_delivery));
+        }
+        if (settingsRes.data.referral_enable_leaderboard != null) {
+          setEnableLeaderboard(Boolean(settingsRes.data.referral_enable_leaderboard));
         }
       }
 
@@ -263,14 +308,19 @@ export default function PromoCodes() {
     try {
       const { error: payErr } = await supabase
         .from('promo_codes')
-        .update({ commission_paid: totalEarned })
+        .update({
+          commission_paid: totalEarned,
+          payout_requested: false,
+        })
         .eq('id', promo.id);
 
       if (payErr) throw payErr;
       setPromoCodes(
-        promoCodes.map((p) => (p.id === promo.id ? { ...p, commission_paid: totalEarned } : p))
+        promoCodes.map((p) =>
+          p.id === promo.id ? { ...p, commission_paid: totalEarned, payout_requested: false } : p
+        )
       );
-      setSuccess(`Marked GH₵ ${totalEarned.toFixed(2)} paid for ${promo.code}`);
+      setSuccess(`Marked GH₵ ${owed.toFixed(2)} paid out for ${promo.code}`);
       setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
       console.error('Error updating commission payout:', err);
@@ -319,6 +369,16 @@ export default function PromoCodes() {
           referral_buyer_discount: Number(defaultBuyerDiscount),
           referral_commission_per_order: Number(defaultCommission),
           referral_min_payout_amount: Number(minPayoutAmount),
+          referral_silver_min_orders: Number(silverMinOrders),
+          referral_silver_boost: Number(silverBoost),
+          referral_gold_min_orders: Number(goldMinOrders),
+          referral_gold_boost: Number(goldBoost),
+          referral_free_addon_min_orders: Number(freeAddonMinOrders),
+          referral_free_delivery_min_orders: Number(freeDeliveryMinOrders),
+          referral_enable_store_credit: Boolean(enableStoreCredit),
+          referral_enable_free_addon: Boolean(enableFreeAddon),
+          referral_enable_vip_free_delivery: Boolean(enableVipFreeDelivery),
+          referral_enable_leaderboard: Boolean(enableLeaderboard),
         })
         .eq('id', 1);
 
@@ -379,16 +439,27 @@ export default function PromoCodes() {
     );
   }
 
+  const getEffectiveRate = (baseRate: number, confirmedOrders: number) => {
+    if (baseRate <= 0) return 0;
+    if (goldMinOrders > 0 && confirmedOrders >= goldMinOrders) return baseRate + goldBoost;
+    if (silverMinOrders > 0 && confirmedOrders >= silverMinOrders) return baseRate + silverBoost;
+    return baseRate;
+  };
+
   const payoutTotals = promoCodes.reduce(
     (acc, promo) => {
       const stats = orderStatsByCode[promo.code.toUpperCase()] || { confirmedOrders: 0, referredRevenue: 0 };
-      const rate = Number(promo.commission_per_order || 0);
+      const baseRate = Number(promo.commission_per_order || 0);
+      const rate = getEffectiveRate(baseRate, stats.confirmedOrders);
       const earned = stats.confirmedOrders * rate;
       const paid = Number(promo.commission_paid || 0);
       const owed = Math.max(0, earned - paid);
       acc.paidOrders += stats.confirmedOrders;
       acc.totalEarned += earned;
       acc.totalOwed += owed;
+      if (promo.payout_requested && owed >= minPayoutAmount) {
+        acc.requestedCount += 1;
+      }
       if (owed >= minPayoutAmount && owed > 0) {
         acc.eligibleCount += 1;
         acc.eligibleOwed += owed;
@@ -397,7 +468,7 @@ export default function PromoCodes() {
       }
       return acc;
     },
-    { paidOrders: 0, totalEarned: 0, totalOwed: 0, eligibleCount: 0, eligibleOwed: 0, accumulatingCount: 0 }
+    { paidOrders: 0, totalEarned: 0, totalOwed: 0, eligibleCount: 0, eligibleOwed: 0, accumulatingCount: 0, requestedCount: 0 }
   );
 
   return (
@@ -504,6 +575,144 @@ export default function PromoCodes() {
               className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 text-sm font-bold text-blue-700 focus:ring-2 focus:ring-green-500 outline-none"
             />
             <p className="text-[11px] text-slate-500 mt-1">Amount referrer must reach before payout is allowed</p>
+          </div>
+        </div>
+
+        {/* Tier Thresholds, Boosts & Milestone Regulations */}
+        <div className="mt-5 pt-5 border-t border-slate-100">
+          <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider mb-3">
+            Ambassador Tier Boosts & Milestone Thresholds (Set Boost to 0 to Disable)
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Silver Tier Orders
+              </label>
+              <input
+                type="number"
+                value={silverMinOrders}
+                onChange={(e) => setSilverMinOrders(parseInt(e.target.value) || 0)}
+                min="1"
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 text-sm font-bold text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Silver Boost (+GH₵/Order)
+              </label>
+              <input
+                type="number"
+                value={silverBoost}
+                onChange={(e) => setSilverBoost(parseFloat(e.target.value) || 0)}
+                step="0.50"
+                min="0"
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 text-sm font-bold text-emerald-700"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Gold Tier Orders
+              </label>
+              <input
+                type="number"
+                value={goldMinOrders}
+                onChange={(e) => setGoldMinOrders(parseInt(e.target.value) || 0)}
+                min="1"
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 text-sm font-bold text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Gold Boost (+GH₵/Order)
+              </label>
+              <input
+                type="number"
+                value={goldBoost}
+                onChange={(e) => setGoldBoost(parseFloat(e.target.value) || 0)}
+                step="0.50"
+                min="0"
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 text-sm font-bold text-amber-700"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Free Add-on Orders
+              </label>
+              <input
+                type="number"
+                value={freeAddonMinOrders}
+                onChange={(e) => setFreeAddonMinOrders(parseInt(e.target.value) || 0)}
+                min="1"
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 text-sm font-bold text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Free Delivery Orders
+              </label>
+              <input
+                type="number"
+                value={freeDeliveryMinOrders}
+                onChange={(e) => setFreeDeliveryMinOrders(parseInt(e.target.value) || 0)}
+                min="1"
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 text-sm font-bold text-slate-900"
+              />
+            </div>
+          </div>
+
+          {/* Master Feature Toggles */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
+            <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+              <div>
+                <span className="text-xs font-bold text-slate-800 block">Store Credit Conversion</span>
+                <span className="text-[10px] text-slate-500">Zero-minimum points conversion</span>
+              </div>
+              <input
+                type="checkbox"
+                checked={enableStoreCredit}
+                onChange={(e) => setEnableStoreCredit(e.target.checked)}
+                className="w-4 h-4 rounded text-green-600 focus:ring-green-500"
+              />
+            </label>
+
+            <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+              <div>
+                <span className="text-xs font-bold text-slate-800 block">3-Order Free Add-on Pack</span>
+                <span className="text-[10px] text-slate-500">Auto-tags milestone freebie</span>
+              </div>
+              <input
+                type="checkbox"
+                checked={enableFreeAddon}
+                onChange={(e) => setEnableFreeAddon(e.target.checked)}
+                className="w-4 h-4 rounded text-green-600 focus:ring-green-500"
+              />
+            </label>
+
+            <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+              <div>
+                <span className="text-xs font-bold text-slate-800 block">VIP Free Delivery Perk</span>
+                <span className="text-[10px] text-slate-500">Free delivery for top reps</span>
+              </div>
+              <input
+                type="checkbox"
+                checked={enableVipFreeDelivery}
+                onChange={(e) => setEnableVipFreeDelivery(e.target.checked)}
+                className="w-4 h-4 rounded text-green-600 focus:ring-green-500"
+              />
+            </label>
+
+            <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+              <div>
+                <span className="text-xs font-bold text-slate-800 block">Campus Leaderboard</span>
+                <span className="text-[10px] text-slate-500">Show Top 10 on /referrals</span>
+              </div>
+              <input
+                type="checkbox"
+                checked={enableLeaderboard}
+                onChange={(e) => setEnableLeaderboard(e.target.checked)}
+                className="w-4 h-4 rounded text-green-600 focus:ring-green-500"
+              />
+            </label>
           </div>
         </div>
       </div>
@@ -854,7 +1063,10 @@ export default function PromoCodes() {
                     <td className="px-6 py-4">
                       {(() => {
                         const stats = orderStatsByCode[promo.code.toUpperCase()] || { confirmedOrders: 0, referredRevenue: 0 };
-                        const rate = Number(promo.commission_per_order || 0);
+                        const baseRate = Number(promo.commission_per_order || 0);
+                        const rate = getEffectiveRate(baseRate, stats.confirmedOrders);
+                        const tierName =
+                          stats.confirmedOrders >= 30 ? 'Gold (+GH₵10)' : stats.confirmedOrders >= 15 ? 'Silver (+GH₵5)' : 'Bronze';
                         const earned = stats.confirmedOrders * rate;
                         const paid = Number(promo.commission_paid || 0);
                         const owed = Math.max(0, earned - paid);
@@ -862,10 +1074,28 @@ export default function PromoCodes() {
                         return (
                           <div className="space-y-1 text-xs">
                             {promo.ambassador_name ? (
-                              <p className="font-semibold text-gray-900">
-                                {promo.ambassador_name}
-                                {promo.ambassador_phone ? ` (${promo.ambassador_phone})` : ''}
-                              </p>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <p className="font-semibold text-gray-900">
+                                  {promo.ambassador_name}
+                                  {promo.ambassador_phone ? ` (${promo.ambassador_phone})` : ''}
+                                </p>
+                                {rate > 0 && (
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                    stats.confirmedOrders >= 30
+                                      ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                                      : stats.confirmedOrders >= 15
+                                      ? 'bg-slate-200 text-slate-800 border border-slate-300'
+                                      : 'bg-orange-50 text-orange-800 border border-orange-200'
+                                  }`}>
+                                    {tierName}
+                                  </span>
+                                )}
+                                {promo.payout_requested && owed >= minPayoutAmount && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-300 animate-pulse">
+                                    🔔 MoMo Payout Requested
+                                  </span>
+                                )}
+                              </div>
                             ) : (
                               <p className="text-gray-400">General promo</p>
                             )}
@@ -874,7 +1104,15 @@ export default function PromoCodes() {
                               {stats.referredRevenue > 0 && (
                                 <span className="text-gray-500"> (GH₵ {stats.referredRevenue.toFixed(0)})</span>
                               )}
+                              {rate > 0 && (
+                                <span className="text-emerald-700 font-semibold"> · Rate: GH₵ {rate.toFixed(2)}/order</span>
+                              )}
                             </p>
+                            {Number(promo.store_credit_converted || 0) > 0 && (
+                              <p className="text-[11px] text-purple-700 font-medium">
+                                Store Credit Converted: GH₵ {Number(promo.store_credit_converted).toFixed(2)}
+                              </p>
+                            )}
                             {rate > 0 && (
                               <div className="space-y-1">
                                 <div className="flex items-center gap-2 flex-wrap">
