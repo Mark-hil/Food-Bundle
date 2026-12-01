@@ -80,7 +80,7 @@ export default function Home() {
     },
     {
       q: 'What are the benefits of a Semester Subscription?',
-      a: 'Subscribers save up to 40% on food bundle costs, get discounted or free delivery rates, and enjoy scheduled automated drops so you never run out of food during exam weeks.'
+      a: 'Subscribers save 10% on food bundle costs plus Free Delivery on all 3 semester drops, and enjoy scheduled deliveries so you never run out of food during exam weeks.'
     }
   ];
 
@@ -492,7 +492,7 @@ export default function Home() {
                 {
                   icon: BadgePercent,
                   title: 'Loyalty & Subscriptions',
-                  desc: 'Subscribers get up to 40% off meal costs. Every order earns loyalty points redeemable for discounts.'
+                  desc: 'Subscribers get 10% off meal costs + Free Delivery on all 3 semester drops, plus loyalty points on every order.'
                 }
               ].map((card, idx) => {
                 const Icon = card.icon;

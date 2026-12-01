@@ -3,7 +3,7 @@ import { useNavigate } from '../../lib/navigation';
 import { supabase } from '../../lib/supabase';
 import { notifyOrderSms } from '../../lib/smsUtils';
 import { useAuth } from '../../contexts/AuthContext';
-import { Search, X, Loader, Lock, CheckCircle2, ChevronLeft, ChevronRight, Phone, Headset, PackageCheck, Eye } from 'lucide-react';
+import { Search, X, Loader, Lock, CheckCircle2, ChevronLeft, ChevronRight, Phone, Headset, PackageCheck, Eye, Calendar, Send } from 'lucide-react';
 
 interface OrderWithDetails {
   id: string;
@@ -55,6 +55,11 @@ export default function AdminOrders() {
   const [quickPin, setQuickPin] = useState('');
   const [quickPinError, setQuickPinError] = useState('');
   const [quickPinSuccess, setQuickPinSuccess] = useState('');
+
+  // Semester Subscriptions Dispatch State
+  const [activeSubscriptions, setActiveSubscriptions] = useState<any[]>([]);
+  const [dispatchingSubId, setDispatchingSubId] = useState<string | null>(null);
+  const [subFeedback, setSubFeedback] = useState<string>('');
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
@@ -109,6 +114,15 @@ export default function AdminOrders() {
 
         if (tab === 'subscriptions') {
           query = query.ilike('notes', '%[SEMESTER SUBSCRIPTION%');
+          const { data: subsData } = await supabase
+            .from('subscriptions')
+            .select(`
+              *,
+              bundle:bundles(name),
+              student:profiles!subscriptions_student_id_fkey(full_name, email, phone)
+            `)
+            .order('next_delivery_date', { ascending: true });
+          setActiveSubscriptions(subsData || []);
         }
 
         const { data, error } = await query;
@@ -217,6 +231,43 @@ export default function AdminOrders() {
       updateOrderStatus(pinData.orderId, 'delivered', pinData.source);
     } else {
       setPinError('Invalid PIN. Please check with the student.');
+    }
+  };
+
+  const handleDispatchSubscriptionDrop = async (sub: any) => {
+    if (isSupport || isPacker) return;
+    setDispatchingSubId(sub.id);
+    setSubFeedback('');
+    try {
+      const { data, error } = await supabase.rpc('dispatch_subscription_delivery', {
+        p_subscription_id: sub.id,
+      });
+
+      if (error) throw error;
+
+      if (data?.order_id) {
+        void notifyOrderSms({
+          type: 'INSERT',
+          isGuest: false,
+          record: {
+            id: data.order_id,
+            status: 'confirmed',
+            delivery_phone: data.delivery_phone || sub.student?.phone || null,
+            student_id: sub.student_id,
+            pickup_pin: data.pickup_pin,
+          },
+        });
+      }
+
+      setSubFeedback(
+        `Dispatched Delivery ${data?.drop_number} of ${data?.duration_months} for ${sub.student?.full_name || 'Student'}!`
+      );
+      setTimeout(() => setSubFeedback(''), 5000);
+      await loadOrders();
+    } catch (err: any) {
+      alert(err.message || 'Failed to dispatch semester delivery');
+    } finally {
+      setDispatchingSubId(null);
     }
   };
 
@@ -446,6 +497,81 @@ export default function AdminOrders() {
       </div>
 
       {/* Search and Quick PIN Bar */}
+      {tab === 'subscriptions' && activeSubscriptions.length > 0 && (
+        <div className="bg-white rounded-2xl border border-purple-200 shadow-sm p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div>
+              <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                <Calendar className="w-5 h-5 text-purple-600" />
+                Active Semester Food Plans & Pre-Paid Delivery Dispatch Queue
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Dispatch Delivery 2 of 3 (Mid-Semester) and Delivery 3 of 3 (Exam Week) for pre-paid semester subscribers.
+              </p>
+            </div>
+            {subFeedback && (
+              <span className="text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-xl">
+                ✓ {subFeedback}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {activeSubscriptions.map((sub) => {
+              const totalDrops = Number(sub.duration_months || 3);
+              const doneDrops = Math.max(1, Number(sub.deliveries_made || 1));
+              const isCompleted = Number(sub.deliveries_made || 0) >= totalDrops;
+              return (
+                <div
+                  key={sub.id}
+                  className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-slate-900">
+                        {sub.student?.full_name || 'Student'}
+                      </span>
+                      <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800">
+                        {doneDrops} / {totalDrops} Drops
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600">
+                      <strong>{sub.bundle?.name || 'Bundle'}</strong> ×{sub.quantity} · {sub.delivery_address}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Next Target Date:{' '}
+                      <strong className="text-slate-800">
+                        {sub.next_delivery_date
+                          ? new Date(sub.next_delivery_date).toLocaleDateString()
+                          : 'Not set'}
+                      </strong>
+                    </p>
+                  </div>
+
+                  {!isSupport && !isPacker && !isCompleted && sub.status === 'active' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleDispatchSubscriptionDrop(sub)}
+                      disabled={dispatchingSubId === sub.id}
+                      className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold transition flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                    >
+                      <Send size={13} />
+                      {dispatchingSubId === sub.id
+                        ? 'Dispatching...'
+                        : `Dispatch Drop ${doneDrops + 1} of ${totalDrops}`}
+                    </button>
+                  ) : (
+                    <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-lg shrink-0">
+                      {isCompleted ? '✓ All 3 Drops Done' : sub.status?.toUpperCase()}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-col md:flex-row gap-4 mb-2">
         {/* Search Input */}
         <div className="relative flex-1">

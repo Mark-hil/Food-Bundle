@@ -30,6 +30,9 @@ export default function PublicNavbar() {
             <Link to="/contact" className="text-slate-600 hover:text-slate-900 font-medium transition">
               Contact
             </Link>
+            <Link to="/payment?sponsor=true" className="text-emerald-700 hover:text-emerald-800 font-bold text-sm bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg transition">
+              Parent Pay (Order Code)
+            </Link>
             <div className="flex items-center space-x-4">
               <Link to="/login" className="px-4 py-2 text-blue-600 hover:text-blue-700 font-medium transition">
                 Sign In
@@ -64,6 +67,9 @@ export default function PublicNavbar() {
             </Link>
             <Link to="/contact" className="block px-4 py-2 text-slate-600 hover:bg-slate-50 rounded-lg transition">
               Contact
+            </Link>
+            <Link to="/payment?sponsor=true" className="block px-4 py-2 text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 rounded-lg transition">
+              Parent Pay (Enter Order Code)
             </Link>
             <div className="flex gap-2 pt-2">
               <Link to="/login" className="flex-1 px-4 py-2 text-blue-600 text-center border border-blue-600 rounded-lg hover:bg-blue-50 font-medium transition">

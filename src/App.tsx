@@ -160,6 +160,7 @@ function AppContent() {
         {location.pathname === '/register' && <PageTransition><Register /></PageTransition>}
         {location.pathname === '/guest-checkout' && <PageTransition><GuestCheckout /></PageTransition>}
         {location.pathname === '/guest-payment' && <PageTransition><GuestPayment /></PageTransition>}
+        {location.pathname === '/payment' && <PageTransition><Payment /></PageTransition>}
         {location.pathname === '/payment/success' && (
           <>
             <PageTransition><PaymentSuccess /></PageTransition>

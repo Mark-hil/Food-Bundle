@@ -15,8 +15,21 @@ if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
   );
 }
 
+const WEBHOOK_SECRET = Deno.env.get("WEBHOOK_SECRET");
+
 serve(async (req) => {
   try {
+    const authHeader = req.headers.get("authorization") || req.headers.get("Authorization") || "";
+    const bearerToken = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+    const headerSecret = req.headers.get("x-webhook-secret") || "";
+
+    const validServiceRole = Boolean(SUPABASE_SERVICE_ROLE_KEY && bearerToken === SUPABASE_SERVICE_ROLE_KEY);
+    const validWebhookSecret = Boolean(WEBHOOK_SECRET && headerSecret === WEBHOOK_SECRET);
+
+    if (!validServiceRole && !validWebhookSecret) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+
     const payload = await req.json();
 
     if (payload.table !== 'orders' || payload.type !== 'INSERT') {

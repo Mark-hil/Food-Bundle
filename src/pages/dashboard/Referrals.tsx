@@ -161,52 +161,29 @@ export default function Referrals() {
 
       setMomoPhone(profile?.phone || '');
 
+      const { data: summary } = await supabase.rpc('get_my_referral_summary');
       const activeCode =
+        (summary as any)?.referral_code ||
         (profile && (profile as any).referral_code) ||
         (data.length > 0 ? data[0].referral_code : null);
 
       if (activeCode) {
         setReferralCode(activeCode);
-        const [promoRes, ordersCountRes, guestCountRes] = await Promise.all([
-          supabase
-            .from('promo_codes')
-            .select(
-              'discount_value, commission_per_order, commission_paid, is_official_ambassador, ambassador_hall, ambassador_phone, ambassador_name, payout_requested, payout_requested_at, store_credit_converted, claimed_milestones, description'
-            )
-            .eq('code', activeCode.toUpperCase())
-            .maybeSingle(),
-          supabase
-            .from('orders')
-            .select('id', { count: 'exact', head: true })
-            .eq('promo_code', activeCode.toUpperCase())
-            .not('status', 'in', '("pending","cancelled")'),
-          supabase
-            .from('guest_orders')
-            .select('id', { count: 'exact', head: true })
-            .eq('promo_code', activeCode.toUpperCase())
-            .not('status', 'in', '("pending","cancelled")'),
-        ]);
-
-        if (promoRes.data) {
-          if (promoRes.data.discount_value != null) setBuyerDiscount(Number(promoRes.data.discount_value));
-          if (promoRes.data.commission_per_order != null) setBaseCommissionPerOrder(Number(promoRes.data.commission_per_order));
-          if (promoRes.data.commission_paid != null) setCommissionPaid(Number(promoRes.data.commission_paid));
-          if (promoRes.data.store_credit_converted != null) setStoreCreditConverted(Number(promoRes.data.store_credit_converted));
-          setIsOfficialAmbassador(
-            Boolean(promoRes.data.is_official_ambassador) ||
-              String(promoRes.data.description || '').toLowerCase().startsWith('campus ambassador')
-          );
-          setAmbassadorHall(promoRes.data.ambassador_hall || '');
-          setMomoPhone(promoRes.data.ambassador_phone || profile?.phone || '');
-          setPayoutRequested(Boolean(promoRes.data.payout_requested));
-          setPayoutRequestedAt(promoRes.data.payout_requested_at || null);
-          if (Array.isArray(promoRes.data.claimed_milestones)) {
-            setClaimedMilestones(promoRes.data.claimed_milestones);
+        if (summary) {
+          if (summary.discount_value != null) setBuyerDiscount(Number(summary.discount_value));
+          if (summary.commission_per_order != null) setBaseCommissionPerOrder(Number(summary.commission_per_order));
+          if (summary.commission_paid != null) setCommissionPaid(Number(summary.commission_paid));
+          if (summary.store_credit_converted != null) setStoreCreditConverted(Number(summary.store_credit_converted));
+          setIsOfficialAmbassador(Boolean(summary.is_official_ambassador));
+          setAmbassadorHall(summary.ambassador_hall || '');
+          setMomoPhone(summary.ambassador_phone || profile?.phone || '');
+          setPayoutRequested(Boolean(summary.payout_requested));
+          setPayoutRequestedAt(summary.payout_requested_at || null);
+          if (Array.isArray(summary.claimed_milestones)) {
+            setClaimedMilestones(summary.claimed_milestones);
           }
+          setConfirmedReferralOrders(Number(summary.confirmed_orders || 0));
         }
-
-        const totalPaidOrders = (ordersCountRes.count || 0) + (guestCountRes.count || 0);
-        setConfirmedReferralOrders(totalPaidOrders);
       }
     } catch (error) {
       console.error('Error loading referrals:', error);
