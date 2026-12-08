@@ -76,7 +76,15 @@ export default function AdminDashboard() {
   useEffect(() => {
     loadDashboardData();
 
-    // Event-Driven Supabase Realtime Channel
+    let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleReload = () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => {
+        loadDashboardData(false);
+      }, 2500);
+    };
+
+    // Event-Driven Supabase Realtime Channel (debounced to prevent burst DB/egress spikes)
     const realtimeChannel = supabase
       .channel('admin-dashboard-live-events')
       .on(
@@ -84,7 +92,7 @@ export default function AdminDashboard() {
         { event: '*', schema: 'public', table: 'orders' },
         (payload: any) => {
           handleIncomingRealtimeEvent('orders', payload);
-          loadDashboardData(false);
+          scheduleReload();
         }
       )
       .on(
@@ -92,7 +100,7 @@ export default function AdminDashboard() {
         { event: '*', schema: 'public', table: 'guest_orders' },
         (payload: any) => {
           handleIncomingRealtimeEvent('guest_orders', payload);
-          loadDashboardData(false);
+          scheduleReload();
         }
       )
       .on(
@@ -100,7 +108,7 @@ export default function AdminDashboard() {
         { event: 'INSERT', schema: 'public', table: 'profiles' },
         (payload: any) => {
           handleIncomingRealtimeEvent('profiles', payload);
-          loadDashboardData(false);
+          scheduleReload();
         }
       )
       .subscribe();
@@ -111,6 +119,7 @@ export default function AdminDashboard() {
     }, 60000);
 
     return () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
       supabase.removeChannel(realtimeChannel);
       clearInterval(syncInterval);
     };

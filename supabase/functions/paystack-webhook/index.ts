@@ -7,9 +7,23 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-paystack-signature',
 };
 
+function escapeHtml(value: string): string {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function verifySignature(bodyText: string, signature: string, secret: string): boolean {
   const hash = crypto.createHmac('sha512', secret).update(bodyText).digest('hex');
-  return hash === signature;
+  const expectedBuf = new TextEncoder().encode(hash);
+  const actualBuf = new TextEncoder().encode(signature.trim().toLowerCase());
+  if (expectedBuf.length !== actualBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(expectedBuf, actualBuf);
 }
 
 serve(async (req) => {
@@ -198,6 +212,9 @@ serve(async (req) => {
         });
       }
 
+      const safeShortOrderId = escapeHtml(shortOrderId);
+      const safeCurrency = escapeHtml(currency);
+
       // Send the branded email receipt using Resend
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -208,7 +225,7 @@ serve(async (req) => {
         body: JSON.stringify({
           from: 'Food Bundle <noreply@food-bundle.com>',
           to: [email],
-          subject: `Payment Receipt for Order #${shortOrderId}`,
+          subject: `Payment Receipt for Order #${safeShortOrderId}`,
           html: `
             <!DOCTYPE html>
             <html>
@@ -246,7 +263,7 @@ serve(async (req) => {
                         <table width="100%" cellpadding="0" cellspacing="0" border="0">
                           <tr>
                             <td width="40%" style="font-size: 14px; color: #6b7280; font-weight: 500;">Order ID</td>
-                            <td width="60%" style="font-size: 15px; color: #111827; font-weight: 600; text-align: right;">#${shortOrderId}</td>
+                            <td width="60%" style="font-size: 15px; color: #111827; font-weight: 600; text-align: right;">#${safeShortOrderId}</td>
                           </tr>
                         </table>
                       </td>
@@ -271,7 +288,7 @@ serve(async (req) => {
                         <table width="100%" cellpadding="0" cellspacing="0" border="0">
                           <tr>
                             <td width="50%" style="font-size: 16px; color: #111827; font-weight: 700;">Amount Paid</td>
-                            <td width="50%" style="font-size: 22px; color: #16a34a; font-weight: 800; text-align: right;">${currency} ${amount.toFixed(2)}</td>
+                            <td width="50%" style="font-size: 22px; color: #16a34a; font-weight: 800; text-align: right;">${safeCurrency} ${amount.toFixed(2)}</td>
                           </tr>
                         </table>
                       </td>

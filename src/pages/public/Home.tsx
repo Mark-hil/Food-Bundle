@@ -23,7 +23,7 @@ import { Link } from '../../lib/navigation';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
 import SEO from '../../components/SEO';
-import { sortBundlesWithAlphaBetaGamma } from '../../lib/bundleUtils';
+import { pickBalancedFeaturedBundles, getBundleTierMeta } from '../../lib/bundleUtils';
 
 export default function Home() {
   const { user } = useAuth();
@@ -46,8 +46,8 @@ export default function Home() {
         console.error('Supabase error:', error);
         throw error;
       }
-      const sorted = sortBundlesWithAlphaBetaGamma(data || []);
-      setPackages(sorted.slice(0, 6));
+      const sorted = pickBalancedFeaturedBundles(data || [], 6);
+      setPackages(sorted);
     } catch (err) {
       console.error('Error loading packages:', err);
       setPackages([]);
@@ -303,12 +303,19 @@ export default function Home() {
         {/* FEATURED PACKAGES SHOWCASE */}
         <section id="featured-bundles" className="py-20 relative z-10 border-b border-white/10">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="flex flex-col md:flex-row md:items-end justify-between mb-12">
+            <div className="flex flex-col md:flex-row md:items-end justify-between mb-12 gap-4">
               <div>
-                <h2 className="text-xs font-bold text-blue-400 uppercase tracking-widest mb-2">Fresh Campus Selections</h2>
-                <p className="text-3xl sm:text-4xl font-extrabold text-white">Popular Student Packages</p>
+                <div className="flex flex-wrap items-center gap-2.5 mb-2">
+                  <h2 className="text-xs font-bold text-blue-400 uppercase tracking-widest">Fresh Campus Selections</h2>
+                  {packages.length > 0 && (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                      Starting from GH₵ {Math.min(...packages.map((p) => Number(p.price) || 0)).toFixed(0)}
+                    </span>
+                  )}
+                </div>
+                <p className="text-3xl sm:text-4xl font-extrabold text-white">Packages For Every Student Budget</p>
                 <p className="text-slate-400 text-sm sm:text-base mt-2">
-                  Chef-prepared food bundles tailored to your appetite, nutrition needs, and student budget.
+                  Budget starter packs shown first — or split full-month boxes with roommates or send directly to Mum/Dad via SMS.
                 </p>
               </div>
               <div className="mt-4 md:mt-0">
@@ -316,7 +323,7 @@ export default function Home() {
                   to="/bundles" 
                   className="inline-flex items-center gap-1.5 text-emerald-400 hover:text-emerald-300 font-semibold text-sm group transition-colors"
                 >
-                  View all available bundles <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                  Filter by budget & view all <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                 </Link>
               </div>
             </div>
@@ -336,19 +343,22 @@ export default function Home() {
               </div>
             ) : (
               <div className="grid md:grid-cols-3 gap-8">
-                {packages.map((pkg) => (
+                {packages.map((pkg) => {
+                  const price = Number(pkg.price);
+                  const tierMeta = getBundleTierMeta(pkg);
+                  const durationDays = Number(pkg.duration_days) > 0 ? Number(pkg.duration_days) : 30;
+                  const dailyCost = price / durationDays;
+
+                  return (
                   <div
                     key={pkg.id}
                     className="group flex"
                   >
                     <div className="w-full bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden hover:border-emerald-500/50 hover:shadow-2xl hover:shadow-emerald-500/10 transition-all duration-300 flex flex-col relative">
                       
-                      {/* Dynamic Badge */}
-                      <div className="absolute top-4 right-4 bg-gradient-to-r from-blue-500 to-emerald-500 text-white px-3 py-1 rounded-full text-xs font-bold z-10 shadow-lg">
-                        {pkg.name === 'ALPHA' && '⭐ Premium Pack'}
-                        {pkg.name === 'BETA' && '🔥 Most Popular'}
-                        {pkg.name === 'GAMMA' && '💎 Best Value'}
-                        {pkg.name !== 'ALPHA' && pkg.name !== 'BETA' && pkg.name !== 'GAMMA' && (pkg.is_customizable ? '✨ Customizable' : '⭐ Fresh Pick')}
+                      {/* Dynamic Tier Badge */}
+                      <div className={`absolute top-4 right-4 bg-gradient-to-r ${tierMeta.badgeGradient} text-white px-3 py-1 rounded-full text-xs font-bold z-10 shadow-lg`}>
+                        {tierMeta.badge}
                       </div>
 
                       {/* Image Display */}
@@ -389,19 +399,30 @@ export default function Home() {
                           </ul>
                         </div>
 
-                        {/* Price & Delivery Notice */}
-                        <div className="mb-5 pb-5 border-b border-white/10 mt-auto flex items-end justify-between">
-                          <div>
-                            <p className="text-slate-400 text-[11px] uppercase tracking-wider font-semibold">Bundle Price</p>
-                            <p className="text-3xl font-black text-white">
-                              GH₵ {Number(pkg.price).toFixed(0)}
+                        {/* Price, Daily Cost & Split Notice */}
+                        <div className="mb-5 pb-4 border-b border-white/10 mt-auto space-y-2.5">
+                          <div className="flex items-end justify-between">
+                            <div>
+                              <p className="text-slate-400 text-[11px] uppercase tracking-wider font-semibold">Bundle Price</p>
+                              <p className="text-3xl font-black text-white">
+                                GH₵ {price.toFixed(0)}
+                              </p>
+                              <p className="text-[11px] text-emerald-400 font-semibold mt-0.5">
+                                ~GH₵ {dailyCost.toFixed(1)}/day · ~{durationDays} days coverage
+                              </p>
+                            </div>
+                            <div className="text-right">
+                              <span className="text-[11px] text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded-md font-medium border border-emerald-500/20">
+                                Next-Day Drop
+                              </span>
+                            </div>
+                          </div>
+
+                          {price >= 400 && (
+                            <p className="bg-amber-500/10 border border-amber-500/25 rounded-xl px-3 py-1.5 text-[11px] text-amber-200 font-semibold">
+                              From GH₵ {Math.ceil(price / 4)}/person (4 roommates) or Ask Parent via SMS
                             </p>
-                          </div>
-                          <div className="text-right">
-                            <span className="text-[11px] text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded-md font-medium border border-emerald-500/20">
-                              Next-Day Drop
-                            </span>
-                          </div>
+                          )}
                         </div>
 
                         {/* Action Buttons */}
@@ -431,7 +452,8 @@ export default function Home() {
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 

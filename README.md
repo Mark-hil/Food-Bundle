@@ -88,7 +88,7 @@ Food Bundle is built on a **Serverless (Backend-as-a-Service)** architecture, el
    ```bash
    npm run dev
    ```
-   The application will be available at `http://localhost:5173`.
+   The application will be available at `http://localhost:3000`.
 
 ## ⚡ Supabase Edge Functions
 
@@ -147,7 +147,7 @@ supabase/
 
 ## 📜 Scripts
 
-- `npm run dev`: Starts the Vite development server (`http://localhost:5173`).
+- `npm run dev`: Starts the Vite development server (`http://localhost:3000`).
 - `npm run build`: Builds the production client bundle and PWA service worker.
 - `npm run preview`: Locally previews the production build.
 - `npm run lint`: Runs ESLint to check code quality.

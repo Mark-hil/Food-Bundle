@@ -245,30 +245,33 @@ export default function Referrals() {
     setGenerating(true);
     setFeedbackMsg(null);
     try {
-      const newCode = generateRandomCode();
+      let createdCode: string | null = null;
+      let lastError: any = null;
 
-      const { error: rpcErr } = await supabase.rpc('generate_student_referral_code', {
-        p_code: newCode,
-      });
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const candidateCode = generateRandomCode();
+        const { data: finalCode, error: rpcErr } = await supabase.rpc('generate_student_referral_code', {
+          p_code: candidateCode,
+        });
 
-      if (rpcErr) {
-        const [{ error: refErr }] = await Promise.all([
-          supabase.from('referrals').insert({
-            referrer_id: user.id,
-            referral_code: newCode,
-          }),
-          supabase
-            .from('profiles')
-            .update({ referral_code: newCode })
-            .eq('id', user.id),
-        ]);
-        if (refErr) throw refErr;
+        if (!rpcErr) {
+          createdCode = typeof finalCode === 'string' && finalCode ? finalCode : candidateCode;
+          break;
+        }
+        lastError = rpcErr;
+        if (!String(rpcErr.message || '').toLowerCase().includes('already exists')) {
+          break;
+        }
       }
 
-      setReferralCode(newCode);
+      if (!createdCode) {
+        throw lastError || new Error('Could not generate a unique referral code. Please try again.');
+      }
+
+      setReferralCode(createdCode);
       await refreshProfile();
       await loadReferrals();
-      setFeedbackMsg({ type: 'success', text: `Your referral code ${newCode} is now active!` });
+      setFeedbackMsg({ type: 'success', text: `Your referral code ${createdCode} is now active!` });
     } catch (error: any) {
       console.error('Error generating referral code:', error);
       setFeedbackMsg({ type: 'error', text: error.message || 'Failed to generate referral code' });

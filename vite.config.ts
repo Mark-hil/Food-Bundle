@@ -12,6 +12,9 @@ export default defineConfig({
       filename: 'sw.js',
       registerType: 'autoUpdate',
       injectRegister: 'auto',
+      injectManifest: {
+        globPatterns: ['index.html', 'manifest.webmanifest', 'pwa-*.png', 'assets/*.css'],
+      },
       manifest: {
         name: 'Student Food Bundle System',
         short_name: 'Food Bundle',

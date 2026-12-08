@@ -1,4 +1,12 @@
 /**
+ * Parses a numeric price safely from either string or number.
+ */
+function toNumericPrice(price?: number | string): number {
+  const num = typeof price === 'string' ? parseFloat(price) : Number(price ?? 0);
+  return Number.isFinite(num) ? num : 0;
+}
+
+/**
  * Sorts bundles so that ALPHA, BETA, and GAMMA always appear at the top / first row,
  * in order (Alpha -> Beta -> Gamma), followed by all other bundles sorted by price descending.
  */
@@ -18,12 +26,123 @@ export const sortBundlesWithAlphaBetaGamma = <T extends { name?: string; price?:
     if (aIndex !== -1) return -1;
     if (bIndex !== -1) return 1;
 
-    // Secondary fallback sorting: highest price first
-    const aPrice = typeof a.price === 'string' ? parseFloat(a.price) || 0 : (a.price || 0);
-    const bPrice = typeof b.price === 'string' ? parseFloat(b.price) || 0 : (b.price || 0);
-    return bPrice - aPrice;
+    return toNumericPrice(b.price) - toNumericPrice(a.price);
   });
 };
+
+/**
+ * Sorts bundles from lowest price to highest price so budget-conscious students
+ * see accessible starter/refill packs first instead of hitting immediate sticker shock.
+ */
+export const sortBundlesByPriceAsc = <T extends { name?: string; price?: number | string }>(bundles: T[]): T[] => {
+  return [...bundles].sort((a, b) => {
+    const diff = toNumericPrice(a.price) - toNumericPrice(b.price);
+    if (diff !== 0) return diff;
+    return (a.name || '').localeCompare(b.name || '');
+  });
+};
+
+/**
+ * Sorts bundles from highest price to lowest price.
+ */
+export const sortBundlesByPriceDesc = <T extends { name?: string; price?: number | string }>(bundles: T[]): T[] => {
+  return [...bundles].sort((a, b) => {
+    const diff = toNumericPrice(b.price) - toNumericPrice(a.price);
+    if (diff !== 0) return diff;
+    return (a.name || '').localeCompare(b.name || '');
+  });
+};
+
+/**
+ * Picks up to `limit` featured bundles ordered lowest-to-highest price, ensuring
+ * budget-friendly packs lead first while including mid-tier and full-month options if available.
+ */
+export const pickBalancedFeaturedBundles = <T extends { name?: string; price?: number | string }>(
+  bundles: T[],
+  limit = 6
+): T[] => {
+  const asc = sortBundlesByPriceAsc(bundles);
+  if (asc.length <= limit) return asc;
+
+  const picked: T[] = [];
+  const addUnique = (item: T | undefined) => {
+    if (item && !picked.includes(item) && picked.length < limit) {
+      picked.push(item);
+    }
+  };
+
+  // Prioritize entry/budget options first, while ensuring mid and full-month variety
+  const budget = asc.filter((b) => toNumericPrice(b.price) < 200);
+  const mid = asc.filter((b) => {
+    const p = toNumericPrice(b.price);
+    return p >= 200 && p < 400;
+  });
+  const full = asc.filter((b) => toNumericPrice(b.price) >= 400);
+
+  budget.slice(0, 2).forEach(addUnique);
+  mid.slice(0, 2).forEach(addUnique);
+  full.slice(0, 2).forEach(addUnique);
+
+  for (const item of asc) {
+    if (picked.length >= limit) break;
+    addUnique(item);
+  }
+
+  return sortBundlesByPriceAsc(picked);
+};
+
+export interface BundleTierMeta {
+  tier: 'budget' | 'mid' | 'full';
+  badge: string;
+  badgeGradient: string;
+  hint: string;
+}
+
+/**
+ * Returns student-friendly badge, gradient, and framing hint based on pack price tier.
+ */
+export function getBundleTierMeta(bundle: {
+  name?: string;
+  price?: number | string;
+  is_customizable?: boolean;
+}): BundleTierMeta {
+  const price = toNumericPrice(bundle.price);
+  const upperName = (bundle.name || '').trim().toUpperCase();
+
+  if (price < 200) {
+    return {
+      tier: 'budget',
+      badge: '💚 Budget Saver',
+      badgeGradient: 'from-emerald-500 to-teal-500',
+      hint: 'Pocket-friendly student pick',
+    };
+  }
+
+  if (price < 400) {
+    return {
+      tier: 'mid',
+      badge: bundle.is_customizable ? '✨ Solo & Customizable' : '⚡ Mid-Sem Pick',
+      badgeGradient: 'from-blue-500 to-cyan-500',
+      hint: 'Great for 2-week or solo restocks',
+    };
+  }
+
+  const badge =
+    upperName === 'ALPHA'
+      ? '⭐ Premium Pack'
+      : upperName === 'BETA'
+      ? '👨‍👩‍👧 Parent & Roommate Favorite'
+      : upperName === 'GAMMA'
+      ? '💎 Full-Month Value'
+      : '📦 Full-Month Pack';
+
+  return {
+    tier: 'full',
+    badge,
+    badgeGradient: 'from-indigo-500 to-purple-500',
+    hint: 'Best for Parent SMS or 2x–4x Split',
+  };
+}
 
 export interface ParsedBundleItem {
   raw: string;
