@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { useNavigate, Link } from '../lib/navigation';
-import { CreditCard, CheckCircle, AlertCircle, ArrowRight, RotateCcw, Mail, Smartphone } from 'lucide-react';
+import { CreditCard, CheckCircle, AlertCircle, ArrowRight, RotateCcw, Mail, Smartphone, HeartHandshake, PackageCheck } from 'lucide-react';
 
 export default function GuestPayment() {
   const [order, setOrder] = useState<any>(null);
@@ -11,11 +11,13 @@ export default function GuestPayment() {
   const [errorMessage, setErrorMessage] = useState('');
   const [customEmail, setCustomEmail] = useState('');
   const [pendingRef, setPendingRef] = useState('');
+  const [isSponsorView, setIsSponsorView] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const orderId = urlParams.get('order');
+    setIsSponsorView(urlParams.get('sponsor') === 'true');
     if (orderId) {
       const savedRef = sessionStorage.getItem(`paystack_ref_${orderId}`) || '';
       if (savedRef) setPendingRef(savedRef);
@@ -143,8 +145,24 @@ export default function GuestPayment() {
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-900 to-slate-900 py-12">
       <div className="max-w-2xl mx-auto px-4">
         <div className="mb-8 text-center">
-          <h1 className="text-3xl font-bold text-white mb-2">Payment</h1>
-          <p className="text-gray-300">Complete your order payment</p>
+          {isSponsorView ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-400/30 mb-3">
+                <HeartHandshake className="w-3.5 h-3.5" /> Parent / Sponsor Checkout · No Login Needed
+              </span>
+              <h1 className="text-3xl font-bold text-white mb-2">
+                Fund {order.full_name}&apos;s Campus Food Bundle
+              </h1>
+              <p className="text-gray-300 text-sm">
+                Inspect the food package items and hostel delivery details below, then pay securely via Mobile Money or Card.
+              </p>
+            </>
+          ) : (
+            <>
+              <h1 className="text-3xl font-bold text-white mb-2">Payment</h1>
+              <p className="text-gray-300">Complete your order payment</p>
+            </>
+          )}
         </div>
 
         {paymentStatus === 'success' && (
@@ -246,6 +264,21 @@ export default function GuestPayment() {
                     {order.delivery_address}
                   </span>
                 </div>
+                {Array.isArray(order.custom_items?.length ? order.custom_items : order.bundle?.items) &&
+                  (order.custom_items?.length ? order.custom_items : order.bundle?.items).length > 0 && (
+                    <div className="pt-3 border-t border-white/10">
+                      <p className="text-xs font-bold text-blue-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                        <PackageCheck className="w-3.5 h-3.5" /> Included Food Staples
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(order.custom_items?.length ? order.custom_items : order.bundle?.items).map((item: string, idx: number) => (
+                          <span key={idx} className="text-[11px] bg-slate-800/90 text-gray-200 px-2 py-1 rounded-md border border-white/10">
+                            • {item}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
               </div>
 
               <div className="pt-6 flex justify-between items-center">

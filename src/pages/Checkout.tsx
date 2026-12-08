@@ -887,8 +887,8 @@ export default function Checkout() {
               )}
             </div>
 
-            {/* Mobile Submit Button inside form for accessibility */}
-            <div className="lg:hidden">
+            {/* Mobile Submit Buttons inside form for accessibility */}
+            <div className="lg:hidden space-y-2.5">
               <button
                 type="submit"
                 disabled={submitting}
@@ -896,6 +896,15 @@ export default function Checkout() {
               >
                 <Lock className="w-4 h-4" />
                 {submitting ? 'Creating Order...' : `Proceed to Payment (GH₵ ${totalAmount.toFixed(2)})`}
+              </button>
+              <button
+                type="button"
+                onClick={() => createOrderAndHandleMode('ask_sponsor')}
+                disabled={submitting}
+                className="w-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 font-bold py-3.5 px-4 rounded-2xl transition flex items-center justify-center gap-2 text-xs disabled:opacity-50"
+              >
+                <HeartHandshake className="w-4 h-4 text-amber-400" />
+                <span>Ask Parent / Guardian to Pay (Send Direct SMS)</span>
               </button>
             </div>
           </form>

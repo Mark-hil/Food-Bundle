@@ -88,10 +88,14 @@ serve(async (req) => {
     const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
     const payload = await req.json();
 
-    // Direct Parent / Guardian Payment Link SMS (Authenticated Students Only)
+    // Direct Parent / Guardian Payment Link SMS (Authenticated Students OR freshly created pending Guest Orders)
     if (payload.type === "SPONSOR_PAYMENT_REQUEST") {
-      const user = await getAuthenticatedUser(req, supabaseAdmin);
-      if (!user) {
+      const requestedGuestOrderId = payload.guest_order_id
+        ? String(payload.guest_order_id).trim()
+        : "";
+
+      const user = requestedGuestOrderId ? null : await getAuthenticatedUser(req, supabaseAdmin);
+      if (!requestedGuestOrderId && !user) {
         return new Response(
           JSON.stringify({ error: "Authentication required" }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -114,24 +118,16 @@ serve(async (req) => {
       }
 
       const formattedGuardian = formatGhanaPhone(guardianPhone);
-      if (!checkSmsRateLimit(`sponsor:${user.id}:${formattedGuardian}`, 45_000, 5)) {
+      const rateKey = requestedGuestOrderId
+        ? `guest_sponsor:${requestedGuestOrderId}`
+        : `sponsor:${user!.id}:${formattedGuardian}`;
+
+      if (!checkSmsRateLimit(rateKey, 45_000, requestedGuestOrderId ? 3 : 5)) {
         return new Response(
           JSON.stringify({ error: "Please wait a moment before sending another SMS to this number." }),
           { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
-
-      // Extract optional order_id or bundle_id directly or from legacy payment_url query params
-      const legacyUrl = String(payload.payment_url || "");
-      const legacyOrderMatch = legacyUrl.match(/[?&]order=([0-9a-fA-F-]{36})/);
-      const legacyBundleMatch = legacyUrl.match(/[?&]bundle=([0-9a-fA-F-]{36})/);
-
-      const requestedOrderId = payload.order_id
-        ? String(payload.order_id).trim()
-        : (legacyOrderMatch ? legacyOrderMatch[1] : "");
-      const requestedBundleId = payload.bundle_id
-        ? String(payload.bundle_id).trim()
-        : (legacyBundleMatch ? legacyBundleMatch[1] : "");
 
       let studentName = "Your ward";
       let bundleName = "Food Pack";
@@ -139,59 +135,101 @@ serve(async (req) => {
       let targetSponsorUrl = "https://www.food-bundle.com/bundles";
       let shortOrderCode = "NEW";
 
-      const { data: studentProfile } = await supabaseAdmin
-        .from("profiles")
-        .select("full_name")
-        .eq("id", user.id)
-        .maybeSingle();
-
-      if (studentProfile?.full_name) {
-        studentName = String(studentProfile.full_name).trim().slice(0, 60) || "Your ward";
-      }
-
-      if (requestedOrderId) {
-        const { data: dbOrder, error: ordErr } = await supabaseAdmin
-          .from("orders")
-          .select("id, student_id, total_amount, bundle:bundles(name)")
-          .eq("id", requestedOrderId)
+      if (requestedGuestOrderId) {
+        const { data: dbGuest, error: guestErr } = await supabaseAdmin
+          .from("guest_orders")
+          .select("id, full_name, status, total_amount, created_at, bundle:bundles(name)")
+          .eq("id", requestedGuestOrderId)
           .maybeSingle();
 
-        if (ordErr || !dbOrder) {
+        if (guestErr || !dbGuest) {
           return new Response(
             JSON.stringify({ error: "Order not found." }),
             { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
           );
         }
 
-        if (dbOrder.student_id !== user.id) {
+        const ageMs = Date.now() - Date.parse(dbGuest.created_at);
+        if (dbGuest.status !== "pending" || !Number.isFinite(ageMs) || ageMs > 15 * 60 * 1000) {
           return new Response(
-            JSON.stringify({ error: "You can only send sponsor links for your own orders." }),
+            JSON.stringify({ error: "This guest sponsor link window has expired or the order is no longer pending." }),
             { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
           );
         }
 
-        const joinedBundle = Array.isArray(dbOrder.bundle) ? dbOrder.bundle[0] : dbOrder.bundle;
+        const joinedBundle = Array.isArray(dbGuest.bundle) ? dbGuest.bundle[0] : dbGuest.bundle;
+        studentName = String(dbGuest.full_name || "Your ward").trim().slice(0, 60) || "Your ward";
         bundleName = String(joinedBundle?.name || "Food Pack").trim();
-        amountText = `GHS ${Number(dbOrder.total_amount || 0).toFixed(2)}`;
-        shortOrderCode = dbOrder.id.slice(0, 8).toUpperCase();
-        targetSponsorUrl = `https://www.food-bundle.com/payment?order=${dbOrder.id}&sponsor=true`;
-      } else if (requestedBundleId) {
-        const { data: dbBundle, error: bundleErr } = await supabaseAdmin
-          .from("bundles")
-          .select("id, name, price")
-          .eq("id", requestedBundleId)
+        amountText = `GHS ${Number(dbGuest.total_amount || 0).toFixed(2)}`;
+        shortOrderCode = dbGuest.id.slice(0, 8).toUpperCase();
+        targetSponsorUrl = `https://www.food-bundle.com/guest-payment?order=${dbGuest.id}&sponsor=true`;
+      } else {
+        // Extract optional order_id or bundle_id directly or from legacy payment_url query params
+        const legacyUrl = String(payload.payment_url || "");
+        const legacyOrderMatch = legacyUrl.match(/[?&]order=([0-9a-fA-F-]{36})/);
+        const legacyBundleMatch = legacyUrl.match(/[?&]bundle=([0-9a-fA-F-]{36})/);
+
+        const requestedOrderId = payload.order_id
+          ? String(payload.order_id).trim()
+          : (legacyOrderMatch ? legacyOrderMatch[1] : "");
+        const requestedBundleId = payload.bundle_id
+          ? String(payload.bundle_id).trim()
+          : (legacyBundleMatch ? legacyBundleMatch[1] : "");
+
+        const { data: studentProfile } = await supabaseAdmin
+          .from("profiles")
+          .select("full_name")
+          .eq("id", user!.id)
           .maybeSingle();
 
-        if (bundleErr || !dbBundle) {
-          return new Response(
-            JSON.stringify({ error: "Bundle not found." }),
-            { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-          );
+        if (studentProfile?.full_name) {
+          studentName = String(studentProfile.full_name).trim().slice(0, 60) || "Your ward";
         }
 
-        bundleName = String(dbBundle.name || "Food Pack").trim();
-        amountText = `GHS ${Number(dbBundle.price || 0).toFixed(2)}`;
-        targetSponsorUrl = `https://www.food-bundle.com/guest-checkout?bundle=${dbBundle.id}`;
+        if (requestedOrderId) {
+          const { data: dbOrder, error: ordErr } = await supabaseAdmin
+            .from("orders")
+            .select("id, student_id, total_amount, bundle:bundles(name)")
+            .eq("id", requestedOrderId)
+            .maybeSingle();
+
+          if (ordErr || !dbOrder) {
+            return new Response(
+              JSON.stringify({ error: "Order not found." }),
+              { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+            );
+          }
+
+          if (dbOrder.student_id !== user!.id) {
+            return new Response(
+              JSON.stringify({ error: "You can only send sponsor links for your own orders." }),
+              { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+            );
+          }
+
+          const joinedBundle = Array.isArray(dbOrder.bundle) ? dbOrder.bundle[0] : dbOrder.bundle;
+          bundleName = String(joinedBundle?.name || "Food Pack").trim();
+          amountText = `GHS ${Number(dbOrder.total_amount || 0).toFixed(2)}`;
+          shortOrderCode = dbOrder.id.slice(0, 8).toUpperCase();
+          targetSponsorUrl = `https://www.food-bundle.com/payment?order=${dbOrder.id}&sponsor=true`;
+        } else if (requestedBundleId) {
+          const { data: dbBundle, error: bundleErr } = await supabaseAdmin
+            .from("bundles")
+            .select("id, name, price")
+            .eq("id", requestedBundleId)
+            .maybeSingle();
+
+          if (bundleErr || !dbBundle) {
+            return new Response(
+              JSON.stringify({ error: "Bundle not found." }),
+              { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+            );
+          }
+
+          bundleName = String(dbBundle.name || "Food Pack").trim();
+          amountText = `GHS ${Number(dbBundle.price || 0).toFixed(2)}`;
+          targetSponsorUrl = `https://www.food-bundle.com/guest-checkout?bundle=${dbBundle.id}`;
+        }
       }
 
       // IMPORTANT DISCOVERY:

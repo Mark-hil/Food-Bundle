@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
-import { notifyOrderSms } from '../lib/smsUtils';
+import { notifyOrderSms, sendGuardianSponsorSms, formatGhanaWhatsAppPhone } from '../lib/smsUtils';
 import { useNavigate, Link } from '../lib/navigation';
 import { 
   ArrowLeft, 
@@ -21,7 +21,11 @@ import {
   PackageCheck,
   Truck,
   Gift,
-  Tag
+  Tag,
+  HeartHandshake,
+  Send,
+  Copy,
+  X
 } from 'lucide-react';
 import LocationZoneSelector, { DeliveryZone } from '../components/checkout/LocationZoneSelector';
 
@@ -63,6 +67,18 @@ export default function GuestCheckout() {
   const [selectedZoneId, setSelectedZoneId] = useState<string>('');
   const [roomOrLandmark, setRoomOrLandmark] = useState<string>('');
   const [isCustomAddress, setIsCustomAddress] = useState<boolean>(false);
+
+  // Parent / Guardian Sponsor Payment Modal State
+  const [sponsorOrderModal, setSponsorOrderModal] = useState<{
+    orderId: string;
+    totalAmount: number;
+    paymentUrl: string;
+    whatsappText: string;
+  } | null>(null);
+  const [guardianPhone, setGuardianPhone] = useState('');
+  const [sendingGuardianSms, setSendingGuardianSms] = useState(false);
+  const [guardianSmsFeedback, setGuardianSmsFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [copiedSponsorLink, setCopiedSponsorLink] = useState(false);
 
   const navigate = useNavigate();
 
@@ -221,8 +237,7 @@ export default function GuestCheckout() {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const createGuestOrderAndHandleMode = async (mode: 'pay_now' | 'ask_sponsor') => {
     if (!bundle) return;
 
     setError('');
@@ -307,13 +322,34 @@ export default function GuestCheckout() {
         },
       });
 
-      navigate(`/guest-payment?order=${orderData.id}`);
+      if (mode === 'ask_sponsor') {
+        const finalTotal = Number(orderData.total_amount ?? Math.max(0, subtotal + finalDeliveryFee - promoDiscount));
+        const paymentUrl = `${window.location.origin}/guest-payment?order=${orderData.id}&sponsor=true`;
+        const whatsappText = `Hello, please help me pay for my Campus FoodBundle (${bundle.name}, GHS ${finalTotal.toFixed(2)}) for delivery to ${computedAddress}. Tap this secure Paystack link to inspect the items and pay directly via Mobile Money: ${paymentUrl}`;
+        setGuardianPhone('');
+        setGuardianSmsFeedback(null);
+        setCopiedSponsorLink(false);
+        setSponsorOrderModal({
+          orderId: orderData.id,
+          totalAmount: finalTotal,
+          paymentUrl,
+          whatsappText,
+        });
+        setSubmitting(false);
+      } else {
+        navigate(`/guest-payment?order=${orderData.id}`);
+      }
     } catch (error: any) {
       console.error('Error creating order:', error);
       setError(error.message || 'Failed to create order. Please try again.');
       setSubmitting(false);
       window.scrollTo({ top: 100, behavior: 'smooth' });
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await createGuestOrderAndHandleMode('pay_now');
   };
 
   if (loading) {
@@ -621,8 +657,8 @@ export default function GuestCheckout() {
                 </div>
               </div>
 
-              {/* Mobile Submit Button */}
-              <div className="lg:hidden">
+              {/* Mobile Submit Buttons */}
+              <div className="lg:hidden space-y-2.5">
                 <button
                   type="submit"
                   disabled={submitting}
@@ -630,6 +666,15 @@ export default function GuestCheckout() {
                 >
                   <Lock className="w-4 h-4" />
                   {submitting ? 'Processing...' : `Proceed to Payment (GH₵ ${totalAmount.toFixed(2)})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => createGuestOrderAndHandleMode('ask_sponsor')}
+                  disabled={submitting}
+                  className="w-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 font-bold py-3.5 px-4 rounded-2xl transition flex items-center justify-center gap-2 text-xs disabled:opacity-50"
+                >
+                  <HeartHandshake className="w-4 h-4 text-amber-400" />
+                  <span>Ask Parent / Guardian to Pay (Send Direct SMS)</span>
                 </button>
               </div>
             </form>
@@ -743,6 +788,17 @@ export default function GuestCheckout() {
                 {submitting ? 'Processing...' : `Proceed to Payment • GH₵ ${totalAmount.toFixed(2)}`}
               </button>
 
+              {/* Ask Parent / Sponsor to Pay 1-Click Button */}
+              <button
+                type="button"
+                onClick={() => createGuestOrderAndHandleMode('ask_sponsor')}
+                disabled={submitting}
+                className="w-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 font-bold py-3 px-4 rounded-xl transition flex items-center justify-center gap-2 text-xs disabled:opacity-50"
+              >
+                <HeartHandshake className="w-4 h-4 text-amber-400" />
+                <span>Ask Parent / Guardian to Pay (Send Direct SMS)</span>
+              </button>
+
               {/* Included Items Details */}
               {bundle.items && bundle.items.length > 0 && (
                 <div className="pt-4 border-t border-white/10">
@@ -814,6 +870,150 @@ export default function GuestCheckout() {
           </div>
         </div>
       </div>
+
+      {/* Parent / Sponsor Payment Link Modal */}
+      {sponsorOrderModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-amber-500/40 rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-5 animate-in fade-in">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                  <HeartHandshake className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-extrabold text-white">Send Payment Link to Parent / Guardian</h3>
+                  <p className="text-xs text-slate-400">
+                    Enter your parent or guardian&apos;s phone number below to send the payment link straight to their phone via SMS.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSponsorOrderModal(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Guardian Phone Number Input */}
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-amber-200 uppercase tracking-wider">
+                Parent / Guardian Phone Number
+              </label>
+              <div className="relative">
+                <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="tel"
+                  value={guardianPhone}
+                  onChange={(e) => {
+                    setGuardianPhone(e.target.value);
+                    setGuardianSmsFeedback(null);
+                  }}
+                  placeholder="e.g. 0244 123 456"
+                  className="w-full pl-10 pr-4 py-3 bg-slate-950 border border-amber-500/40 rounded-xl text-sm font-bold text-white placeholder-slate-500 focus:ring-2 focus:ring-amber-500 outline-none"
+                  autoFocus
+                />
+              </div>
+              <p className="text-[11px] text-slate-400">
+                They will receive a direct FoodBundle SMS with the link to inspect your items and pay GHS {sponsorOrderModal.totalAmount.toFixed(2)} via Mobile Money.
+              </p>
+            </div>
+
+            {guardianSmsFeedback && (
+              <div
+                className={`p-3.5 rounded-xl border text-xs font-bold ${
+                  guardianSmsFeedback.type === 'success'
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                    : 'bg-red-500/15 border-red-500/40 text-red-300'
+                }`}
+              >
+                {guardianSmsFeedback.text}
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              {/* Primary Action: Direct SMS to Guardian */}
+              <button
+                type="button"
+                disabled={sendingGuardianSms}
+                onClick={async () => {
+                  if (!guardianPhone.trim() || guardianPhone.replace(/\D/g, '').length < 9) {
+                    setGuardianSmsFeedback({
+                      type: 'error',
+                      text: 'Please enter a valid 10-digit phone number for your parent or guardian.',
+                    });
+                    return;
+                  }
+                  setSendingGuardianSms(true);
+                  setGuardianSmsFeedback(null);
+                  const res = await sendGuardianSponsorSms({
+                    guardianPhone: guardianPhone.trim(),
+                    guestOrderId: sponsorOrderModal.orderId,
+                  });
+                  setSendingGuardianSms(false);
+                  if (res.success) {
+                    setGuardianSmsFeedback({
+                      type: 'success',
+                      text: `Payment link sent straight to ${guardianPhone.trim()} via SMS! As soon as they approve Mobile Money, your order will confirm automatically.`,
+                    });
+                  } else {
+                    setGuardianSmsFeedback({
+                      type: 'error',
+                      text: res.error || 'Could not send SMS. Please check the number or copy the link below.',
+                    });
+                  }
+                }}
+                className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-emerald-500 hover:from-amber-400 hover:to-emerald-400 text-slate-950 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition disabled:opacity-50"
+              >
+                <Send className="w-4 h-4" />
+                {sendingGuardianSms ? 'Sending Direct SMS...' : 'Send Payment Link Straight via SMS'}
+              </button>
+
+              {/* Secondary Action: Send directly to Guardian's WhatsApp Number or Copy Link */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(sponsorOrderModal.paymentUrl);
+                    setCopiedSponsorLink(true);
+                    setTimeout(() => setCopiedSponsorLink(false), 2500);
+                  }}
+                  className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  {copiedSponsorLink ? 'Link Copied!' : 'Copy Payment Link'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const formattedWa = guardianPhone.trim()
+                      ? formatGhanaWhatsAppPhone(guardianPhone.trim())
+                      : '';
+                    const waUrl = formattedWa
+                      ? `https://api.whatsapp.com/send?phone=${formattedWa}&text=${encodeURIComponent(sponsorOrderModal.whatsappText)}`
+                      : `https://api.whatsapp.com/send?text=${encodeURIComponent(sponsorOrderModal.whatsappText)}`;
+                    window.open(waUrl, '_blank', 'noopener,noreferrer');
+                  }}
+                  className="py-2.5 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Send via WhatsApp
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => navigate(`/guest-payment?order=${sponsorOrderModal.orderId}`)}
+                className="w-full py-2 px-4 rounded-xl text-slate-400 hover:text-white text-xs font-semibold transition"
+              >
+                Or continue to pay yourself →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
