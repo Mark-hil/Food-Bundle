@@ -12,6 +12,8 @@ export default function GuestPayment() {
   const [customEmail, setCustomEmail] = useState('');
   const [pendingRef, setPendingRef] = useState('');
   const [isSponsorView, setIsSponsorView] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [orderIdParam, setOrderIdParam] = useState('');
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -19,6 +21,7 @@ export default function GuestPayment() {
     const orderId = urlParams.get('order');
     setIsSponsorView(urlParams.get('sponsor') === 'true');
     if (orderId) {
+      setOrderIdParam(orderId);
       const savedRef = sessionStorage.getItem(`paystack_ref_${orderId}`) || '';
       if (savedRef) setPendingRef(savedRef);
       loadOrder(orderId);
@@ -50,6 +53,8 @@ export default function GuestPayment() {
   }, [order?.id]);
 
   const loadOrder = async (orderId: string) => {
+    setLoading(true);
+    setLoadError('');
     try {
       const { data, error } = await supabase.rpc('get_guest_order_by_id', {
         p_order_id: orderId,
@@ -57,7 +62,7 @@ export default function GuestPayment() {
 
       if (error) throw error;
       if (!data) {
-        navigate('/bundles');
+        setLoadError('We could not find this order. It may have expired or the link is incomplete.');
         return;
       }
       if (data.status !== 'pending' || data.payment_status === 'success') {
@@ -68,9 +73,9 @@ export default function GuestPayment() {
       if (data.email && data.email.includes('@') && !data.email.includes('@guest.food-bundle.com')) {
         setCustomEmail(data.email);
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error loading order:', error);
-      navigate('/bundles');
+      setLoadError(error?.message || 'Unable to load your order details right now. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -139,7 +144,37 @@ export default function GuestPayment() {
     );
   }
 
-  if (!order) return null;
+  if (!order) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-900 to-slate-900 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-slate-900/90 border border-white/15 rounded-2xl p-6 text-center space-y-4 shadow-2xl">
+          <AlertCircle className="w-10 h-10 text-amber-400 mx-auto" />
+          <h2 className="text-xl font-bold text-white">Unable to Load Order</h2>
+          <p className="text-sm text-gray-300">
+            {loadError || 'We could not load this payment link right now.'}
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+            {orderIdParam && (
+              <button
+                type="button"
+                onClick={() => loadOrder(orderIdParam)}
+                className="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition flex items-center justify-center gap-1.5 text-sm"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Retry
+              </button>
+            )}
+            <Link
+              to="/bundles"
+              className="flex-1 bg-white/10 hover:bg-white/15 text-white font-bold py-2.5 px-4 rounded-xl border border-white/15 transition text-sm"
+            >
+              Back to Bundles
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-900 to-slate-900 py-12">
