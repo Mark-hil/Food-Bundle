@@ -47,8 +47,19 @@ export default function TrackDelivery() {
       let targetDate: Date | null = null;
 
       if (order.delivery_date) {
-        const match = order.delivery_time?.match(/\((\d+)(?:am|pm)-(\d+)(?:am|pm)\)/i);
-        const hours = match ? parseInt(match[1]) : 12;
+        const match = order.delivery_time?.match(/\((\d+)(am|pm)-(\d+)(am|pm)\)/i);
+        let hours = 12;
+        if (match) {
+          const parsedHour = parseInt(match[1], 10);
+          const period = match[2].toLowerCase();
+          if (period === 'pm' && parsedHour !== 12) {
+            hours = parsedHour + 12;
+          } else if (period === 'am' && parsedHour === 12) {
+            hours = 0;
+          } else {
+            hours = parsedHour;
+          }
+        }
         targetDate = new Date(order.delivery_date);
         targetDate.setHours(hours, 0, 0, 0);
       }
@@ -109,13 +120,11 @@ export default function TrackDelivery() {
 
         let guestMode = false;
 
-        // 2. If not found in registered orders, check guest_orders
+        // 2. If not found in registered orders, check guest_orders via secure RPC
         if (!orderData) {
-          const { data: guestData } = await supabase
-            .from('guest_orders')
-            .select('*, bundle:bundles(*)')
-            .eq('id', orderId)
-            .maybeSingle();
+          const { data: guestData } = await supabase.rpc('get_guest_order_by_id', {
+            p_order_id: orderId,
+          });
 
           if (guestData) {
             orderData = guestData;
@@ -166,12 +175,11 @@ export default function TrackDelivery() {
   }, [orderId]);
 
   const confirmReceipt = async () => {
-    if (!order) return;
+    if (!order || isGuest) return;
     try {
       setLoading(true);
-      const targetTable = isGuest ? 'guest_orders' : 'orders';
       const { error } = await supabase
-        .from(targetTable)
+        .from('orders')
         .update({ status: 'delivered' })
         .eq('id', order.id);
 
@@ -368,7 +376,7 @@ export default function TrackDelivery() {
               </div>
             )}
             
-            {(order.status === 'ready' || order.status === 'out_for_delivery') && (
+            {!isGuest && (order.status === 'ready' || order.status === 'out_for_delivery') && (
               <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-6 flex flex-col justify-center items-center text-center">
                 <p className="text-emerald-400 font-semibold mb-3">Have you received your order?</p>
                 <button

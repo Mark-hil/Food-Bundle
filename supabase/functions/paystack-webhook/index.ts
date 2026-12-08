@@ -7,9 +7,23 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-paystack-signature',
 };
 
+function escapeHtml(value: string): string {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function verifySignature(bodyText: string, signature: string, secret: string): boolean {
   const hash = crypto.createHmac('sha512', secret).update(bodyText).digest('hex');
-  return hash === signature;
+  const expectedBuf = new TextEncoder().encode(hash);
+  const actualBuf = new TextEncoder().encode(signature.trim().toLowerCase());
+  if (expectedBuf.length !== actualBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(expectedBuf, actualBuf);
 }
 
 serve(async (req) => {
@@ -51,10 +65,18 @@ serve(async (req) => {
       const reference = data.reference;
       const currency = data.currency || "GHS";
 
-      const orderId = data.metadata?.orderId;
+      const orderId = data.metadata?.orderId ? String(data.metadata.orderId) : "";
       const shortOrderId = orderId ? orderId.slice(0, 8).toUpperCase() : reference.replace('ORDER-', '').split('-')[0].toUpperCase();
 
-      // 1. Update Database Status to 'confirmed' using Supabase Admin Client
+      if (currency.toUpperCase() !== "GHS") {
+        console.warn("Ignoring webhook with non-GHS currency:", currency);
+        return new Response(JSON.stringify({ status: "ignored", reason: "Invalid currency" }), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      // 1. Verify amount + replay + pending status and update Database Status to 'confirmed'
       const supabaseUrl = Deno.env.get("SUPABASE_URL");
       const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 
@@ -62,33 +84,118 @@ serve(async (req) => {
         try {
           const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-          // Check if in registered orders
-          const { data: regOrder } = await supabase
-            .from('orders')
-            .select('id')
-            .eq('id', orderId)
-            .maybeSingle();
+          // Check reference replay across orders
+          const [{ data: existingTx }, { data: existingGuestRef }] = await Promise.all([
+            supabase
+              .from("transactions")
+              .select("order_id")
+              .eq("payment_reference", reference)
+              .maybeSingle(),
+            supabase
+              .from("guest_orders")
+              .select("id")
+              .eq("payment_reference", reference)
+              .maybeSingle(),
+          ]);
 
-          if (regOrder) {
-            await supabase
-              .from('orders')
-              .update({ status: 'confirmed' })
-              .eq('id', orderId);
+          if (
+            (existingTx && existingTx.order_id !== orderId) ||
+            (existingGuestRef && existingGuestRef.id !== orderId)
+          ) {
+            console.error("Webhook payment reference replay blocked:", reference, orderId);
+            return new Response(JSON.stringify({ error: "Duplicate reference" }), {
+              status: 409,
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+          }
 
-            await supabase
-              .from('transactions')
-              .update({ status: 'success', payment_reference: reference })
-              .eq('order_id', orderId);
-          } else {
-            // Guest order
-            await supabase
-              .from('guest_orders')
-              .update({
-                status: 'confirmed',
-                payment_status: 'success',
-                payment_reference: reference,
-              })
-              .eq('id', orderId);
+          const [{ data: regOrder }, { data: guestOrder }] = await Promise.all([
+            supabase
+              .from("orders")
+              .select("id, total_amount, status")
+              .eq("id", orderId)
+              .maybeSingle(),
+            supabase
+              .from("guest_orders")
+              .select("id, total_amount, status")
+              .eq("id", orderId)
+              .maybeSingle(),
+          ]);
+
+          const dbOrder = regOrder || guestOrder;
+          if (!dbOrder) {
+            console.warn("Webhook order not found:", orderId);
+            return new Response(JSON.stringify({ status: "ignored", reason: "Order not found" }), {
+              status: 200,
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+          }
+
+          if (amount + 0.5 < Number(dbOrder.total_amount || 0)) {
+            console.error("Webhook underpayment detected:", { orderId, paid: amount, expected: dbOrder.total_amount });
+            return new Response(JSON.stringify({ error: "Amount mismatch" }), {
+              status: 400,
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+          }
+
+          if (dbOrder.status === "pending") {
+            let confirmedOrderRow: { id: string } | null = null;
+            if (regOrder) {
+              const { data: updatedOrd } = await supabase
+                .from("orders")
+                .update({ status: "confirmed" })
+                .eq("id", orderId)
+                .eq("status", "pending")
+                .select("id")
+                .maybeSingle();
+
+              await supabase
+                .from("transactions")
+                .update({ status: "success", payment_reference: reference })
+                .eq("order_id", orderId)
+                .eq("status", "pending");
+
+              confirmedOrderRow = updatedOrd;
+            } else {
+              const { data: updatedGuest } = await supabase
+                .from("guest_orders")
+                .update({
+                  status: "confirmed",
+                  payment_status: "success",
+                  payment_reference: reference,
+                })
+                .eq("id", orderId)
+                .eq("status", "pending")
+                .select("id")
+                .maybeSingle();
+
+              confirmedOrderRow = updatedGuest;
+            }
+
+            if (confirmedOrderRow) {
+              try {
+                await fetch(`${supabaseUrl}/functions/v1/send-sms`, {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${supabaseServiceKey}`,
+                  },
+                  body: JSON.stringify({
+                    type: "UPDATE",
+                    table: regOrder ? "orders" : "guest_orders",
+                    old_record: { status: "pending" },
+                    record: {
+                      id: confirmedOrderRow.id,
+                      status: "confirmed",
+                    },
+                  }),
+                  signal: AbortSignal.timeout(4000),
+                });
+              } catch (smsErr) {
+                console.warn("Webhook confirmation SMS trigger notice:", smsErr);
+              }
+            }
           }
         } catch (dbErr) {
           console.error("Error updating order in database via webhook:", dbErr);
@@ -105,6 +212,9 @@ serve(async (req) => {
         });
       }
 
+      const safeShortOrderId = escapeHtml(shortOrderId);
+      const safeCurrency = escapeHtml(currency);
+
       // Send the branded email receipt using Resend
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -115,7 +225,7 @@ serve(async (req) => {
         body: JSON.stringify({
           from: 'Food Bundle <noreply@food-bundle.com>',
           to: [email],
-          subject: `Payment Receipt for Order #${shortOrderId}`,
+          subject: `Payment Receipt for Order #${safeShortOrderId}`,
           html: `
             <!DOCTYPE html>
             <html>
@@ -153,7 +263,7 @@ serve(async (req) => {
                         <table width="100%" cellpadding="0" cellspacing="0" border="0">
                           <tr>
                             <td width="40%" style="font-size: 14px; color: #6b7280; font-weight: 500;">Order ID</td>
-                            <td width="60%" style="font-size: 15px; color: #111827; font-weight: 600; text-align: right;">#${shortOrderId}</td>
+                            <td width="60%" style="font-size: 15px; color: #111827; font-weight: 600; text-align: right;">#${safeShortOrderId}</td>
                           </tr>
                         </table>
                       </td>
@@ -178,7 +288,7 @@ serve(async (req) => {
                         <table width="100%" cellpadding="0" cellspacing="0" border="0">
                           <tr>
                             <td width="50%" style="font-size: 16px; color: #111827; font-weight: 700;">Amount Paid</td>
-                            <td width="50%" style="font-size: 22px; color: #16a34a; font-weight: 800; text-align: right;">${currency} ${amount.toFixed(2)}</td>
+                            <td width="50%" style="font-size: 22px; color: #16a34a; font-weight: 800; text-align: right;">${safeCurrency} ${amount.toFixed(2)}</td>
                           </tr>
                         </table>
                       </td>

@@ -49,14 +49,9 @@ export default function GuestPayment() {
 
   const loadOrder = async (orderId: string) => {
     try {
-      const { data, error } = await supabase
-        .from('guest_orders')
-        .select(`
-          *,
-          bundle:bundles(*)
-        `)
-        .eq('id', orderId)
-        .maybeSingle();
+      const { data, error } = await supabase.rpc('get_guest_order_by_id', {
+        p_order_id: orderId,
+      });
 
       if (error) throw error;
       if (!data) {

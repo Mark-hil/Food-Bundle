@@ -9,8 +9,8 @@
 | **Location** | Kumasi (HQ, KNUST pilot), expanding to Accra & Sunyani — Ghana |
 | **Stage** | Pre-launch — platform built and production-ready |
 | **Funding sought** | **GH₵350,000 (≈ US$25,000) pre-seed** |
-| **Contact** | +233 241 626 072 · support@foodbundle.com |
-| **Date** | November 2026 |
+| **Contact** | +233 241 626 072 · support@food-bundle.com · https://www.food-bundle.com |
+| **Date** | December 2026 |
 
 > *Confidential. This document contains forward-looking projections based on stated assumptions. All financial figures are estimates for a pre-revenue business and are summarised in Appendix A.*
 
@@ -20,13 +20,13 @@
 
 **The problem.** At the start of every semester, hundreds of thousands of Ghanaian university students stock up on food provisions — rice, oil, sardines, spaghetti, milk, Milo, gari. Today this means a crowded trip to Kejetia, Makola or a campus shop, opaque and inconsistent prices, transport costs, and carrying heavy loads back to a hostel. Parents, who very often pay for these provisions, have no reliable way to buy and deliver them from another city.
 
-**Our solution.** Food Bundle is an online platform that sells **curated provision bundles** (ALPHA GH₵500, BETA GH₵450, GAMMA GH₵420), **fully custom bundles**, and **semester subscriptions**, delivered directly to the student's hall or hostel. Customers pay securely with Mobile Money or card via Paystack, track their delivery in real time, and confirm receipt with a secure delivery PIN. Parents can order as guests and ship nationwide.
+**Our solution.** Food Bundle is a **Semester Food Management Operating System** that sells **curated provision bundles** (ALPHA GH₵500, BETA GH₵450, GAMMA GH₵420), **fully custom bundles**, and **3-Drop Semester Subscriptions (10% off food + 100% Free Delivery)**, delivered directly to the student's hall or hostel. Students track their hostel pantry days remaining, split packs across roommates, or click **"Ask Parent / Sponsor to Pay"** to send a clickable Mobile Money link straight to a parent's phone via **Direct SMS or WhatsApp**—no login required. Parents can also order independently via Guest Checkout. Every order is paid securely via Paystack, tracked in real time, and released only upon **4-digit Delivery PIN** verification.
 
 **The opportunity.** Ghana has an estimated 600,000+ tertiary students. If each spends the price of one bundle per semester on provisions, the addressable market exceeds **GH₵500 million per year**. Our launch campuses — KNUST, University of Ghana (Legon), UPSA, ATU and UENR — represent a serviceable market of roughly **GH₵160 million per year**.
 
 **Business model.** We earn a margin on every bundle (targeting 22% rising to 26% through bulk purchasing), plus delivery fees. Payment processing costs are passed through transparently. The platform runs on a serverless architecture with near-zero fixed technology costs.
 
-**Why us, why now.** The full platform is already built: customer storefront, guest checkout, subscriptions, loyalty and referral programs, inventory management, packer and driver apps, and an admin dashboard. Food-delivery incumbents (Glovo, Bolt Food) focus on hot restaurant meals, and Jumia exited food delivery in 2023, leaving the **student provisions segment underserved**.
+**Why us, why now.** The full platform is already built and hardened for production: customer storefront, guest checkout, no-login Parent/Sponsor payment links (Direct SMS & WhatsApp), Hostel Pantry Fuel Gauge, 3-Drop Semester Subscriptions, Roommate Split calculator, tiered Campus Ambassador & loyalty programs, inventory management, packer and driver apps, and an admin operations suite. Food-delivery incumbents (Glovo, Bolt Food) focus on hot restaurant meals, and Jumia exited food delivery in 2023, leaving the **student provisions segment underserved**.
 
 **Projections (base case).**
 
@@ -66,19 +66,21 @@ Food Bundle makes buying semester provisions **simple, transparent and delivered
 |---|---|
 | **Curated bundles** | Ready-made packages at clear price points — ALPHA (premium, GH₵500), BETA (popular, GH₵450), GAMMA (essential, GH₵420). |
 | **Custom bundles** | Customers build their own bundle from 100+ inventory items across rice & carbs, canned proteins, breakfast cereals, milk & beverages, drinks and more. |
-| **Semester subscriptions** | Scheduled recurring deliveries across the semester — predictable for students, predictable revenue for us. |
-| **Guest & parent checkout** | No account needed. A parent in Accra can pay for delivery to a student in Kumasi in minutes. |
+| **Semester Food Management & Subscriptions** | Hostel Pantry Fuel Gauge (days remaining & daily meal cost), 3-Phase Semester Roadmap (Resumption, Mid-Sem Refill, Exam Week Fuel), and pre-paid **3-Drop Semester Subscriptions (10% off food + 100% Free Delivery)**. |
+| **"Ask Parent / Sponsor to Pay"** | Students enter a parent/guardian's phone number to send a **Direct SMS** (with a shortened clickable link) or **WhatsApp link** opening a no-login Mobile Money checkout displaying exact bundle staples and hostel room details. |
+| **Roommate Split / Co-Buy** | Interactive **Solo / 2x / 3x / 4x Roommate** cost divider on the catalog and checkout with instant WhatsApp group sharing. |
+| **Guest & parent checkout** | Frictionless ordering at `/guest-checkout` with optional email — a parent in Accra can buy provisions for a student in Kumasi in minutes. |
 | **Campus & nationwide delivery** | Hall/hostel delivery in campus zones (GH₵8–15) and inter-city delivery via VIP/STC parcel stations (GH₵40). |
-| **Secure payment** | Mobile Money and card via Paystack, with automatic email receipts. |
-| **Tracking & delivery PIN** | Real-time order status and a pickup PIN to prevent mis-delivery. |
-| **Rewards** | Loyalty points, referral rewards and promo codes to drive repeat purchase. |
+| **Secure payment & notifications** | Mobile Money and card via server-verified Paystack checkout, Resend email receipts, and automated Arkesel SMS status + PIN alerts. |
+| **Tracking & delivery PIN** | Real-time order timeline and a 4-digit Pickup PIN unlocked only after confirmed payment to prevent mis-delivery. |
+| **Campus Ambassadors & Rewards** | Tiered ambassador commissions, instant zero-minimum store-credit conversion into loyalty points, milestone freebies, and VIP free delivery. |
 
 ### Customer journey
-1. **Browse** bundles on the web app (installable on any phone, no app store needed).
-2. **Customise** items or pick a ready bundle; choose a delivery zone and date.
-3. **Pay** with Mobile Money or card.
-4. **Track** the order from *confirmed → preparing → ready → out for delivery*.
-5. **Receive** at the hall/hostel and confirm with the delivery PIN.
+1. **Plan & Browse** bundles on the web app (installable PWA on any phone, no app store needed) using the Semester Phase Guide and Roommate Split preview.
+2. **Customise or Subscribe** — build a custom box, pick a single bundle, or lock in a 3-Drop Semester Subscription (10% off + Free Delivery); choose a campus zone and delivery date.
+3. **Pay Directly or Ask Sponsor** — pay via Mobile Money/card or enter a guardian's number to send a direct SMS/WhatsApp payment link.
+4. **Track** the order from *confirmed → preparing → ready → out for delivery* with live SMS updates.
+5. **Receive** at the hall/hostel and verify handover using the 4-digit Pickup PIN.
 
 ---
 
@@ -107,8 +109,8 @@ Food Bundle makes buying semester provisions **simple, transparent and delivered
 
 | Segment | Profile | Needs | How we reach them |
 |---|---|---|---|
-| **Students** (primary user) | 17–26, living in halls or private hostels, budget-conscious | Convenience, fair prices, delivery to the room | Campus ambassadors, SRC/hall partnerships, TikTok, Instagram, WhatsApp status |
-| **Parents & guardians** (primary payer) | 40–60, working, often in a different city | Confidence the money goes to food, visibility, ease | Guest checkout, WhatsApp sharing by students, church/PTA networks, Facebook |
+| **Students** (primary user) | 17–26, living in halls or private hostels, budget-conscious | Convenience, fair prices, hostel delivery, funding help | Campus ambassadors, Roommate Split sharing, Hostel Pantry tracker, TikTok, Instagram, WhatsApp status |
+| **Parents & guardians** (primary payer) | 40–60, working, often in a different city | Confidence the money goes to food, visibility, zero-login ease | Direct **"Ask Parent to Pay" SMS & WhatsApp links**, Guest checkout (`/guest-checkout`), church/PTA networks, Facebook |
 | **Groups & institutions** | Roommates, hostel managers, student associations, NGOs/scholarship bodies | Bulk orders, invoices, scheduled delivery | Direct sales, custom bundles, volume pricing |
 
 ---
@@ -124,10 +126,10 @@ Food Bundle makes buying semester provisions **simple, transparent and delivered
 | Informal WhatsApp vendors | Personal, cheap | No secure payment, tracking or consistency | Paystack security, tracking, receipts, PIN delivery |
 
 ### Sustainable competitive advantages
-1. **Student-specific product design** — bundles, subscriptions and campus zones built around the academic calendar.
-2. **Parent-as-payer model** — guest checkout and nationwide parcel delivery open a payer segment competitors ignore.
-3. **Proprietary operating platform** — integrated inventory, packing, driver and admin tools already built; low cost to run and to extend to new campuses.
-4. **Network effects through ambassadors and referrals** — built-in referral and loyalty systems turn customers into a sales channel.
+1. **Semester Food Management product design** — Hostel Pantry Fuel Gauge, 3-Drop Semester Subscriptions, Roommate Split, and campus zones built around the academic calendar.
+2. **Parent-as-payer frictionless flow** — direct SMS/WhatsApp "Ask Parent to Pay" payment links (no guardian login required), guest checkout, and nationwide parcel delivery capture a payer segment competitors ignore.
+3. **Proprietary hardened operating platform** — integrated inventory, packing, driver, ambassador, and admin tools already built and security-audited; near-zero fixed hosting cost to expand across campuses.
+4. **Network effects through ambassadors and referrals** — built-in tiered ambassador codes, store-credit conversion, milestone freebies, and loyalty points turn students into a commission sales channel.
 5. **Procurement scale** — aggregated campus demand enables wholesaler and distributor pricing unavailable to individual students.
 
 ---
@@ -137,7 +139,7 @@ Food Bundle makes buying semester provisions **simple, transparent and delivered
 ### 7.1 Revenue streams
 1. **Product margin** on bundles and custom orders (core revenue).
 2. **Delivery fees** — GH₵8–15 per campus order, GH₵40 for nationwide parcel delivery.
-3. **Subscriptions** — recurring semester plans (improved retention and cash-flow visibility).
+3. **3-Drop Semester Subscriptions** — pre-paid 3-drop plans offering **10% off food bundle costs + 100% Free Delivery** across all 3 drops (protecting unit margins while locking in upfront cash flow and full-semester retention).
 4. **Future streams** — FMCG brand partnerships and sponsored products, bulk/institutional contracts, and premium express delivery.
 
 Paystack transaction fees (1.95%) are passed through in the customer price, protecting our margin.
@@ -232,13 +234,13 @@ Food Bundle's platform is **built and ready for launch** — a significant de-ri
 |---|---|
 | **Progressive Web App** (installable on Android/iOS) | No app-store fees or approval delays; works on low-end phones |
 | **Serverless cloud backend** (Supabase, Vercel) | Near-zero fixed infrastructure cost; scales automatically during semester peaks |
-| **Paystack integration** (Mobile Money & card) with verified webhooks | Secure, trusted payments and automatic receipts |
-| **Role-based operations suite** (admin, super-admin, packer, driver, support) | One system runs the whole business; easy to onboard staff in new cities |
-| **Inventory-driven pricing** with fee calculator | Margins protected as supplier prices change |
+| **Paystack integration & verified fulfillment** (Mobile Money & card) | Authoritative DB-backed amounts, `GHS` currency verification, replay-reference protection, and HMAC-SHA512 signed webhooks |
+| **Role-based operations suite** (`super_admin`, `admin`, `packer`, `driver`, `support`) | One system runs procurement, packing, PIN-verified delivery, 1-click subscription drop dispatch, and support |
+| **Inventory-driven pricing** with Paystack fee calculator | Protects 20–26% margins as supplier prices fluctuate |
 | **Delivery zones** (multi-city, configurable fees) | New campuses launched by configuration, not development |
-| **Loyalty, referrals, promo codes, subscriptions** | Built-in growth and retention engines |
-| **Email, SMS & push notifications** | Customer updates and real-time admin alerts on new orders |
-| **Database-level security** (row-level access control) | Customer data protected; supports Data Protection Act compliance |
+| **Semester planner, referrals, loyalty & Roommate Split** | Built-in Pantry Fuel Gauge, 3-Drop Semester Subscriptions, tiered Campus Ambassador engine, and store-credit conversion |
+| **Authenticated SMS (Arkesel), email (Resend) & VAPID Web Push** | JWT-verified sponsor payment SMS with shortened clickable links, order lifecycle/PIN alerts, email receipts, and real-time admin push notifications |
+| **Hardened database security** (RLS & `SECURITY DEFINER` RPCs) | Customer PII isolated from public reads, `pickup_pin` hidden until paid confirmation, and self-referral / price tampering prevented server-side |
 
 ---
 
@@ -353,8 +355,8 @@ We are raising **GH₵350,000 (≈ US$25,000)** in pre-seed funding (equity, con
 | Delivery reliability | Poor customer experience | Zone batching, scheduled delivery days, PIN confirmation, rider performance tracking |
 | Food safety & expiry | Reputational and legal | FIFO stock rotation, expiry tracking, reputable suppliers, FDA-registered products only |
 | Competition from large delivery apps | Price pressure | Focus on provisions, subscriptions and the parent payer — a segment they don't target |
-| Payment fraud | Financial loss | Paystack verification with signed webhooks; orders confirmed only after verified payment |
-| Data protection & regulation | Legal | Database-level access control; compliance with the Data Protection Act, 2012 (Act 843); published privacy and refund policies |
+| Payment & relay fraud | Financial / SMS abuse loss | Server-side DB total + `GHS` currency + replay-reference checks, signed Paystack webhooks, JWT-authenticated sponsor SMS, and `pickup_pin` held until confirmation |
+| Data protection & regulation | Legal | Strict PostgreSQL RLS, `SECURITY DEFINER` RPC isolation on guest/sponsor/promo lookups, Data Protection Act, 2012 (Act 843) compliance, published privacy and refund policies |
 | Key-person dependency | Operational | Documented processes in the platform; role-based tools; early hiring of an operations lead |
 
 ---
@@ -377,7 +379,7 @@ Food Bundle addresses a real, recurring and largely unserved need: getting affor
 | Paystack fee | 1.95%, passed to customer | Included in customer price |
 | Bundles sold | 1,500 / 6,000 / 15,000 | KNUST pilot → Accra & Sunyani → 5+ campuses |
 | Orders per customer per semester | 1.3 | Semester stock-up plus partial mid-semester restock |
-| Semester retention | 60% | Conservative for a recurring essential purchase |
+| Semester retention | 60% | Conservative for a recurring essential purchase; supported by 3-Drop Semester Subscriptions (10% food discount + Free Delivery) |
 | Customer acquisition cost | GH₵45 | Ambassador commission + promotional cost |
 | Exchange rate | GH₵14 = US$1 | Placeholder — update at time of distribution |
 | Prices | Constant (real terms) | Inflation assumed to be passed through to customers |

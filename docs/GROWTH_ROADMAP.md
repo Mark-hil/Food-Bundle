@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| **Company** | Food Bundle |
-| **Starting Profile** | Solo founder · Based in Kumasi · Under GH₵5,000 initial capital · Platform built |
+| **Company** | Food Bundle (`https://www.food-bundle.com`) |
+| **Starting Profile** | Solo founder · Based in Kumasi · Under GH₵5,000 initial capital · Platform built & security-hardened |
 | **Launch Beachhead** | KNUST & Kumasi Hostels (Main Campus, Ayeduase, Gaza, Brunei, Kotei, Bomso) |
 | **Companion Document** | `docs/BUSINESS_PLAN.md` (Investor Business Plan) |
-| **Date** | November 2026 |
+| **Date** | December 2026 |
 
 > *This is an operational field manual. It shows you exactly what to do week by week, how to launch without buying dead inventory, when to hire every single role so wages never sink the business, and how to build Food Bundle into an institution that employs dozens and eventually hundreds of people.*
 
@@ -60,11 +60,11 @@ Never lock your first GH₵3,000–5,000 in slow-moving groceries. Allocate it l
 Do not skip a single step here. You can complete all of Stage 1 in **14 days**.
 
 ### Step 1.1 — Switch your platform to production (Days 1–3)
-1. **Paystack Live Mode:** Register/verify your Paystack Merchant account using your Ghana Card and link your Mobile Money or bank account. Replace the test secret key in Supabase Edge Functions (`PAYSTACK_SECRET_KEY`) with your **Live Secret Key**.
-2. **Test a real GH₵5 order:** Create a temporary GH₵5 test bundle in `/admin/packages/new`, buy it yourself as a Guest and as a Student using Mobile Money, confirm that:
-   - You receive the confirmation screen and email receipt.
-   - The order appears in `/admin/orders`.
-   - The pickup PIN works when you log in as a driver (`/driver/dashboard`).
+1. **Paystack, Arkesel SMS & Resend Live Mode:** Register/verify your Paystack Merchant account using your Ghana Card and link your Mobile Money or bank account. Confirm that live secrets are set in Supabase Edge Functions (`PAYSTACK_SECRET_KEY`, `ARKESEL_API_KEY`, `ARKESEL_SENDER_ID`, `ADMIN_PHONE`, `RESEND_API_KEY`). The database RLS policies, Paystack server-side verification, and authenticated SMS relays are already deployed and hardened.
+2. **Test a real GH₵5 order:** Create a temporary GH₵5 test bundle in `/admin/packages/new`, buy it yourself as a Guest (`/guest-checkout`) and as a Student (`/checkout`, testing **"Ask Parent / Sponsor to Pay" Direct SMS**), and confirm that:
+   - You receive the verified confirmation screen, Resend email receipt, and Arkesel SMS notification (only unlocked after payment confirmation).
+   - The order appears in `/admin/orders` and Admin Push alerts trigger if enabled.
+   - The 4-digit Pickup PIN displays cleanly after payment and validates in `/driver/dashboard`.
 3. **Set your real delivery schedule:** To keep delivery costs low when starting solo, batch deliveries into **2 or 3 fixed days per week** (e.g., **Wednesdays and Saturdays, 9:00 AM – 4:00 PM**). Configure this in `/admin/delivery`.
 
 ### Step 1.2 — The Kejetia / Central Market / Asafo Supplier Walk (Days 4–7)
@@ -111,17 +111,19 @@ Do not pay influencers upfront. Recruit **10 connected students at KNUST**:
 - 2 Campus Fellowship / Church Welfare leads
 
 **How the ambassador deal works:**
-1. Each ambassador registers on Food Bundle and gets their unique **Referral Code / Promo Code** (created in `/admin/promos`).
-2. Their code gives their friends **GH₵10 off** their first bundle (or free campus delivery) and earns the ambassador **GH₵15–20 cash commission** paid every Saturday for every paid, delivered order.
+1. Each ambassador registers on Food Bundle and receives or generates their unique **Referral Code / Promo Code** (managed in `/admin/promos` and tracked live on `/referrals` with Silver/Gold tier boosts).
+2. Their code gives their friends **GH₵10 off** their bundle and earns the ambassador **GH₵15–20 cash commission** (plus milestone freebies & VIP free delivery perks), redeemable either via Mobile Money payout or instant zero-minimum **Store Credit** conversion toward their own food restocks.
 3. Give every ambassador a 30-second unboxing video and a clean flyer to post on their **WhatsApp Status** and hostel WhatsApp groups every Tuesday and Friday evening.
 
-### Channel 2 — The "Parent Payer" WhatsApp Strategy (Your Secret Weapon)
-Students are often broke, **but parents always buy provisions at the start of the semester and at mid-semester**.
-- Create a dedicated one-page image flyer:
+### Channel 2 — The "Parent Payer" Direct SMS, WhatsApp & Roommate Split Strategy (Your Secret Weapon)
+Students are often broke, **but parents always buy provisions at the start of the semester, at mid-semester, and before exams**.
+- **In-App "Ask Parent / Sponsor to Pay" Flow (`/checkout` & `/dashboard`):** Instead of awkwardly copying text or navigating back and forth, students enter their mum or dad's phone number and click **Send Payment Link Straight via SMS** (or **WhatsApp**). Their parent receives a shortened, clickable payment link directly in their SMS inbox that opens the student's scheduled food pack (`/payment?order=<id>&sponsor=true`)—zero login needed, just 1-tap Mobile Money checkout.
+- **Roommate Split / Co-Buy (`Solo / 2x / 3x / 4x`):** Students short on cash can split a 5kg rice/egg/oil ALPHA or BETA bundle with 1–3 roommates right from `/bundles` or `/checkout` and share the per-person breakdown straight to their hostel room WhatsApp group.
+- **3-Drop Semester Subscriptions (10% Off Food + Free Delivery):** Encourage parents and serious students to lock in all 3 semester drops upfront (**Resumption → Mid-Sem Refill → Exam Week Fuel**) at **10% off food + 100% Free Delivery**, dispatched with 1 click in `/admin/orders`.
+- Create a complementary one-page image flyer:
   > **"Have a son or daughter at KNUST?"**
   > Stop worrying about whether chop money was spent on food or how they will carry heavy rice and oil from Kejetia.
-  > Order an ALPHA (GH₵500), BETA (GH₵450), or GAMMA (GH₵420) Food Bundle online in 2 minutes—no account needed. Delivered straight to their hall or hostel with PIN verification.
-- Ask every student customer and ambassador: *"Forward this link to your mum or dad on WhatsApp when asking for provisions."* That directly drives your **Guest Checkout** flow (`/guest-checkout`).
+  > Fund your ward's ALPHA (GH₵500), BETA (GH₵450), or GAMMA (GH₵420) Food Bundle online in 2 minutes—or pay directly from the SMS link your child sends you via `/guest-checkout` or `/payment`. Delivered straight to their hall or hostel with 4-digit PIN verification.
 
 ### Channel 3 — Relentless Visual Proof
 In Ghana, online buyers fear "what I ordered vs. what I got" and scams. Overcome that by:
@@ -211,15 +213,15 @@ Tick these boxes in order over the next 30 days:
 
 | Day | Task | Done? |
 |---|---|---|
-| **Days 1–2** | Verify Paystack Live account (Ghana Card + MoMo/Bank) and set live keys in Supabase | [ ] |
-| **Day 3** | Place a live GH₵5 test order (Student + Guest), verify receipt, admin dashboard, and driver PIN | [ ] |
+| **Days 1–2** | Verify Paystack Live account (`PAYSTACK_SECRET_KEY`), `ARKESEL_API_KEY`, & `RESEND_API_KEY` secrets in Supabase | [ ] |
+| **Day 3** | Place a live GH₵5 test order (Student, Guest & Direct Parent SMS Link), verify receipt, admin dashboard, and driver PIN | [ ] |
 | **Days 4–6** | Visit Kejetia / Central Market / Asafo; record wholesale prices for 25 core items from 3 wholesalers | [ ] |
 | **Day 7** | Enter all wholesale prices into `/admin/inventory` and verify ALPHA/BETA/GAMMA margins (≥20%) | [ ] |
 | **Days 8–9** | Buy 50 clean cartons + print 100 branded box stickers & 200 A5 flyers in Asafo | [ ] |
 | **Day 10** | Pack 2 demo bundles (ALPHA & GAMMA) and film 15 short unboxing/packing videos for TikTok & WhatsApp | [ ] |
 | **Days 11–12** | Recruit 3 on-call riders around Ayeduase/Tech Junction on per-drop payout; set them up as `driver` in the app | [ ] |
 | **Days 13–14** | Recruit 10 KNUST campus ambassadors (Main Campus + Ayeduase/Brunei/Gaza) and issue their promo codes in `/admin/promos` | [ ] |
-| **Day 15** | **PUBLIC LAUNCH:** Ambassadors post unboxing videos + promo codes; share Parent Flyer in church/parent WhatsApp groups | [ ] |
+| **Day 15** | **PUBLIC LAUNCH:** Ambassadors post unboxing videos + promo codes; students send **"Ask Parent to Pay" SMS links** & Roommate Split shares | [ ] |
 | **Days 16–20** | Fulfil first Wednesday & Saturday batched delivery runs; film every delivery and collect student photos | [ ] |
 | **Days 21–25** | Personally WhatsApp every first-week customer and parent for feedback and a referral | [ ] |
 | **Days 26–30** | Review Month 1 unit economics (revenue, wholesale cost, rider payout, net profit) and double top ambassador outreach | [ ] |

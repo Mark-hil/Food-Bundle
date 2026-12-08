@@ -22,15 +22,30 @@ serve(async (req) => {
 
   try {
     const payload = await req.json();
-    const { name, email, message } = payload;
+    const rawName = typeof payload.name === "string" ? payload.name.trim() : "";
+    const rawEmail = typeof payload.email === "string" ? payload.email.trim() : "";
+    const rawMessage = typeof payload.message === "string" ? payload.message.trim() : "";
 
-    if (!name || !email || !message) {
+    if (!rawName || !rawEmail || !rawMessage) {
       throw new Error("Missing required fields: name, email, message");
     }
 
-    const safeName = escapeHtml(name);
-    const safeEmail = escapeHtml(email);
-    const safeMessage = escapeHtml(message);
+    if (rawName.length > 120) {
+      throw new Error("Name must be 120 characters or fewer");
+    }
+
+    if (rawEmail.length > 200 || /[\r\n]/.test(rawEmail) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+      throw new Error("Please enter a valid email address");
+    }
+
+    if (rawMessage.length < 5 || rawMessage.length > 5000) {
+      throw new Error("Message must be between 5 and 5000 characters");
+    }
+
+    const email = rawEmail;
+    const safeName = escapeHtml(rawName.replace(/[\r\n]+/g, " "));
+    const safeEmail = escapeHtml(rawEmail);
+    const safeMessage = escapeHtml(rawMessage);
 
     const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY');
     

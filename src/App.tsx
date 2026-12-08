@@ -1,66 +1,68 @@
-import { useEffect } from 'react';
+import { useEffect, lazy, Suspense } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { NavigationProvider, useLocation, useNavigate } from './lib/navigation';
 import Layout from './components/Layout';
-import AdminLayout from './components/AdminLayout';
 import PublicNavbar from './components/PublicNavbar';
 import Footer from './components/Footer';
 import LoadingSpinner from './components/LoadingSpinner';
-import Login from './pages/Login';
-import Register from './pages/Register';
-import Bundles from './pages/Bundles';
-import Checkout from './pages/Checkout';
-import Payment from './pages/Payment';
-import Orders from './pages/Orders';
-import Profile from './pages/Profile';
-import AdminDashboard from './pages/admin/Dashboard';
-import AdminBundles from './pages/admin/AdminBundles';
-import AdminOrders from './pages/admin/AdminOrders';
-import AdminOrderDetails from './pages/admin/OrderDetails';
-import Students from './pages/admin/Students';
-import StudentDetails from './pages/admin/StudentDetails';
-import CreatePackage from './pages/admin/CreatePackage';
-import EditPackage from './pages/admin/EditPackage';
-import DeliverySchedule from './pages/admin/DeliverySchedule';
-import AdminSettings from './pages/admin/Settings';
-import AdminInventory from './pages/admin/AdminInventory';
-import AdminLogin from './pages/auth/AdminLogin';
 import Home from './pages/public/Home';
-
-import About from './pages/public/About';
-import Contact from './pages/public/Contact';
-import FAQ from './pages/public/FAQ';
-import Terms from './pages/public/Terms';
-import Privacy from './pages/public/Privacy';
-import RefundPolicy from './pages/public/RefundPolicy';
-import ForgotPassword from './pages/auth/ForgotPassword';
-import ResetPassword from './pages/auth/ResetPassword';
-import VerifyEmail from './pages/auth/VerifyEmail';
-import ResendVerification from './pages/auth/ResendVerification';
-import Overview from './pages/dashboard/Overview';
-import MySubscriptions from './pages/dashboard/MySubscriptions';
-import TrackDelivery from './pages/dashboard/TrackDelivery';
-import PaymentConfirm from './pages/payment/PaymentConfirm';
-import PaymentSuccess from './pages/payment/PaymentSuccess';
-import PaymentFailed from './pages/payment/PaymentFailed';
-import EditProfile from './pages/account/EditProfile';
-import ChangePassword from './pages/account/ChangePassword';
-import UpdatePhone from './pages/account/UpdatePhone';
-import ManageAddresses from './pages/account/ManageAddresses';
-import NotificationSettings from './pages/account/NotificationSettings';
-import HelpCenter from './pages/support/HelpCenter';
-import SupportTickets from './pages/support/SupportTickets';
-import CreateTicket from './pages/support/CreateTicket';
-import TicketDetails from './pages/support/TicketDetails';
-import GuestCheckout from './pages/GuestCheckout';
-import GuestPayment from './pages/GuestPayment';
-import Subscriptions from './pages/dashboard/Subscriptions';
-import LoyaltyPoints from './pages/dashboard/LoyaltyPoints';
-import Referrals from './pages/dashboard/Referrals';
+import Bundles from './pages/Bundles';
 import WhatsAppButton from './components/WhatsAppButton';
 import PageTransition from './components/PageTransition';
-import PromoCodes from './pages/admin/PromoCodes';
-import DriverDashboard from './pages/driver/Dashboard';
+
+// Lazy-load secondary, checkout, payment, support, driver, and heavy admin chunks
+const AdminLayout = lazy(() => import('./components/AdminLayout'));
+const Login = lazy(() => import('./pages/Login'));
+const Register = lazy(() => import('./pages/Register'));
+const Checkout = lazy(() => import('./pages/Checkout'));
+const Payment = lazy(() => import('./pages/Payment'));
+const Orders = lazy(() => import('./pages/Orders'));
+const Profile = lazy(() => import('./pages/Profile'));
+const AdminDashboard = lazy(() => import('./pages/admin/Dashboard'));
+const AdminBundles = lazy(() => import('./pages/admin/AdminBundles'));
+const AdminOrders = lazy(() => import('./pages/admin/AdminOrders'));
+const AdminOrderDetails = lazy(() => import('./pages/admin/OrderDetails'));
+const Students = lazy(() => import('./pages/admin/Students'));
+const StudentDetails = lazy(() => import('./pages/admin/StudentDetails'));
+const CreatePackage = lazy(() => import('./pages/admin/CreatePackage'));
+const EditPackage = lazy(() => import('./pages/admin/EditPackage'));
+const DeliverySchedule = lazy(() => import('./pages/admin/DeliverySchedule'));
+const AdminSettings = lazy(() => import('./pages/admin/Settings'));
+const AdminInventory = lazy(() => import('./pages/admin/AdminInventory'));
+const AdminLogin = lazy(() => import('./pages/auth/AdminLogin'));
+const PromoCodes = lazy(() => import('./pages/admin/PromoCodes'));
+const DriverDashboard = lazy(() => import('./pages/driver/Dashboard'));
+
+const About = lazy(() => import('./pages/public/About'));
+const Contact = lazy(() => import('./pages/public/Contact'));
+const FAQ = lazy(() => import('./pages/public/FAQ'));
+const Terms = lazy(() => import('./pages/public/Terms'));
+const Privacy = lazy(() => import('./pages/public/Privacy'));
+const RefundPolicy = lazy(() => import('./pages/public/RefundPolicy'));
+const ForgotPassword = lazy(() => import('./pages/auth/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/auth/ResetPassword'));
+const VerifyEmail = lazy(() => import('./pages/auth/VerifyEmail'));
+const ResendVerification = lazy(() => import('./pages/auth/ResendVerification'));
+const Overview = lazy(() => import('./pages/dashboard/Overview'));
+const MySubscriptions = lazy(() => import('./pages/dashboard/MySubscriptions'));
+const TrackDelivery = lazy(() => import('./pages/dashboard/TrackDelivery'));
+const PaymentConfirm = lazy(() => import('./pages/payment/PaymentConfirm'));
+const PaymentSuccess = lazy(() => import('./pages/payment/PaymentSuccess'));
+const PaymentFailed = lazy(() => import('./pages/payment/PaymentFailed'));
+const EditProfile = lazy(() => import('./pages/account/EditProfile'));
+const ChangePassword = lazy(() => import('./pages/account/ChangePassword'));
+const UpdatePhone = lazy(() => import('./pages/account/UpdatePhone'));
+const ManageAddresses = lazy(() => import('./pages/account/ManageAddresses'));
+const NotificationSettings = lazy(() => import('./pages/account/NotificationSettings'));
+const HelpCenter = lazy(() => import('./pages/support/HelpCenter'));
+const SupportTickets = lazy(() => import('./pages/support/SupportTickets'));
+const CreateTicket = lazy(() => import('./pages/support/CreateTicket'));
+const TicketDetails = lazy(() => import('./pages/support/TicketDetails'));
+const GuestCheckout = lazy(() => import('./pages/GuestCheckout'));
+const GuestPayment = lazy(() => import('./pages/GuestPayment'));
+const Subscriptions = lazy(() => import('./pages/dashboard/Subscriptions'));
+const LoyaltyPoints = lazy(() => import('./pages/dashboard/LoyaltyPoints'));
+const Referrals = lazy(() => import('./pages/dashboard/Referrals'));
 
 function AppContent() {
   const { user, loading, isAdmin, isDriver, isSupport, isPacker, isRecoveringPassword } = useAuth();
@@ -160,6 +162,7 @@ function AppContent() {
         {location.pathname === '/register' && <PageTransition><Register /></PageTransition>}
         {location.pathname === '/guest-checkout' && <PageTransition><GuestCheckout /></PageTransition>}
         {location.pathname === '/guest-payment' && <PageTransition><GuestPayment /></PageTransition>}
+        {location.pathname === '/payment' && <PageTransition><Payment /></PageTransition>}
         {location.pathname === '/payment/success' && (
           <>
             <PageTransition><PaymentSuccess /></PageTransition>
@@ -326,7 +329,9 @@ function App() {
     <HelmetProvider>
       <NavigationProvider>
         <AuthProvider>
-          <AppContent />
+          <Suspense fallback={<LoadingSpinner />}>
+            <AppContent />
+          </Suspense>
           <PWAInstallPrompt />
         </AuthProvider>
       </NavigationProvider>

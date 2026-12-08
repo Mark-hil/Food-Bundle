@@ -108,47 +108,24 @@ export default function GuestCheckout() {
     setPromoSuccess('');
 
     try {
-      const { data: promo, error: promoErr } = await supabase
-        .from('promo_codes')
-        .select('*')
-        .eq('code', targetCode)
-        .eq('is_active', true)
-        .maybeSingle();
+      const currentSubtotal = Number(activeBundle.price) * quantity;
+      const { data: promoRes, error: promoErr } = await supabase.rpc('validate_promo_code', {
+        p_code: targetCode,
+        p_subtotal: currentSubtotal,
+      });
 
       if (promoErr) throw promoErr;
 
-      if (!promo) {
-        setPromoError('Invalid or inactive ambassador/promo code');
+      if (!promoRes?.valid) {
+        setPromoError(promoRes?.error || 'Invalid or inactive ambassador/promo code');
         return;
       }
 
-      if (promo.expires_at && new Date(promo.expires_at) < new Date()) {
-        setPromoError('This promo code has expired');
-        return;
-      }
+      const discount = Math.min(Number(promoRes.discount_amount || 0), currentSubtotal);
 
-      if (promo.max_uses && promo.current_uses >= promo.max_uses) {
-        setPromoError('This promo code has reached its usage limit');
-        return;
-      }
-
-      const currentSubtotal = Number(activeBundle.price) * quantity;
-      if (promo.min_order_amount && currentSubtotal < promo.min_order_amount) {
-        setPromoError(`Minimum order amount of GH₵ ${promo.min_order_amount} required`);
-        return;
-      }
-
-      let discount = 0;
-      if (promo.discount_type === 'percentage') {
-        discount = currentSubtotal * (promo.discount_value / 100);
-      } else if (promo.discount_type === 'fixed') {
-        discount = promo.discount_value;
-      }
-      discount = Math.min(discount, currentSubtotal);
-
-      setAppliedPromoCode(promo.code);
+      setAppliedPromoCode(promoRes.code);
       setPromoDiscount(discount);
-      setPromoSuccess(`Code ${promo.code} applied! You save GH₵ ${discount.toFixed(2)}`);
+      setPromoSuccess(`Code ${promoRes.code} applied! You save GH₵ ${discount.toFixed(2)}`);
       setPromoCode('');
     } catch (err) {
       console.error('Error applying promo code:', err);
@@ -301,31 +278,23 @@ export default function GuestCheckout() {
       const subtotal = Number(bundle.price) * quantity;
       const isFreeDelivery = subtotal >= freeDeliveryThreshold;
       const finalDeliveryFee = isFreeDelivery ? 0 : deliveryFee;
-      const totalAmount = Math.max(0, subtotal + finalDeliveryFee - promoDiscount);
+      const pickupPin = Math.floor(1000 + Math.random() * 9000).toString();
 
-      const { data: orderData, error: orderError } = await supabase
-        .from('guest_orders')
-        .insert({
-          bundle_id: bundle.id,
-          full_name: fullName.trim(),
-          email: safePaystackEmail,
-          phone: phone.trim(),
-          quantity,
-          total_amount: totalAmount,
-          delivery_fee: finalDeliveryFee,
-          delivery_address: computedAddress,
-          delivery_date: deliveryDate || null,
-          delivery_time: deliveryTime || null,
-          notes: notes || null,
-          status: 'pending',
-          payment_status: 'pending',
-          pickup_pin: Math.floor(1000 + Math.random() * 9000).toString(),
-          custom_items: customItems.length > 0 ? customItems : null,
-          promo_code: appliedPromoCode,
-          discount_amount: promoDiscount,
-        })
-        .select()
-        .single();
+      const { data: orderData, error: orderError } = await supabase.rpc('create_guest_order', {
+        p_bundle_id: bundle.id,
+        p_full_name: fullName.trim(),
+        p_email: safePaystackEmail,
+        p_phone: phone.trim(),
+        p_quantity: quantity,
+        p_delivery_address: computedAddress,
+        p_delivery_date: deliveryDate || null,
+        p_delivery_time: deliveryTime || null,
+        p_notes: notes || null,
+        p_pickup_pin: pickupPin,
+        p_custom_items: customItems.length > 0 ? customItems : null,
+        p_promo_code: appliedPromoCode,
+        p_delivery_fee: finalDeliveryFee,
+      });
 
       if (orderError) throw orderError;
 
@@ -335,8 +304,6 @@ export default function GuestCheckout() {
         record: {
           id: orderData.id,
           status: 'pending',
-          phone: orderData.phone,
-          pickup_pin: orderData.pickup_pin,
         },
       });
 
@@ -516,7 +483,7 @@ export default function GuestCheckout() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-gray-300 uppercase tracking-wider mb-1.5">
-                      Email Address (For Receipt)
+                      Email Address (Optional - For Receipt)
                     </label>
                     <div className="relative">
                       <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -526,7 +493,6 @@ export default function GuestCheckout() {
                         onChange={(e) => setEmail(e.target.value)}
                         className="w-full pl-10 pr-4 py-3 bg-slate-800/90 border border-white/15 text-white rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none placeholder-gray-500 text-sm font-medium"
                         placeholder="your@email.com"
-                        required
                       />
                     </div>
                   </div>

@@ -1,12 +1,34 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { supabase, Bundle } from '../lib/supabase';
 import { Link, useNavigate } from '../lib/navigation';
-import { ShoppingCart, CheckCircle, Star, ArrowRight, Crown, Sliders, ShoppingBag, Shield } from 'lucide-react';
+import {
+  ShoppingCart,
+  CheckCircle,
+  Star,
+  ArrowRight,
+  Crown,
+  Sliders,
+  ShoppingBag,
+  Shield,
+  Users,
+  Filter,
+  ArrowUpDown,
+  Sparkles,
+  Send,
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import CustomizationModal from '../components/CustomizationModal';
 import SEO from '../components/SEO';
 
-import { sortBundlesWithAlphaBetaGamma } from '../lib/bundleUtils';
+import {
+  sortBundlesWithAlphaBetaGamma,
+  sortBundlesByPriceAsc,
+  sortBundlesByPriceDesc,
+  getBundleTierMeta,
+} from '../lib/bundleUtils';
+
+type BudgetFilter = 'all' | 'under200' | '200to399' | '400plus';
+type SortOption = 'price_asc' | 'popular' | 'price_desc';
 
 interface BundleWithRating extends Bundle {
   averageRating?: number;
@@ -16,6 +38,9 @@ interface BundleWithRating extends Bundle {
 export default function Bundles() {
   const [bundles, setBundles] = useState<BundleWithRating[]>([]);
   const [loading, setLoading] = useState(true);
+  const [budgetFilter, setBudgetFilter] = useState<BudgetFilter>('all');
+  const [sortBy, setSortBy] = useState<SortOption>('price_asc');
+  const [splitCount, setSplitCount] = useState<1 | 2 | 3 | 4>(1);
   const [reviewingBundleId, setReviewingBundleId] = useState<string | null>(null);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
@@ -50,27 +75,38 @@ export default function Bundles() {
         .from('bundles')
         .select('*')
         .eq('available', true)
-        .order('price', { ascending: false });
+        .order('price', { ascending: true });
 
       if (error) throw error;
 
-      // Load average ratings for each bundle for both authenticated and guest users
-      const bundlesWithRatings = await Promise.all(
-        (data || []).map(async (bundle) => {
-          const { data: reviews, error: reviewError } = await supabase
-            .from('bundle_reviews')
-            .select('rating')
-            .eq('bundle_id', bundle.id);
+      // Fetch all reviews for these bundles in a single batched query instead of N+1 queries
+      const bundleIds = (data || []).map((b) => b.id);
+      const reviewMap = new Map<string, { sum: number; count: number }>();
 
-          if (!reviewError && reviews && reviews.length > 0) {
-            const avgRating = reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length;
-            return { ...bundle, averageRating: avgRating, reviewCount: reviews.length };
+      if (bundleIds.length > 0) {
+        const { data: reviews, error: reviewError } = await supabase
+          .from('bundle_reviews')
+          .select('bundle_id, rating')
+          .in('bundle_id', bundleIds);
+
+        if (!reviewError && reviews) {
+          for (const r of reviews) {
+            const cur = reviewMap.get(r.bundle_id) || { sum: 0, count: 0 };
+            cur.sum += r.rating;
+            cur.count += 1;
+            reviewMap.set(r.bundle_id, cur);
           }
-          return { ...bundle, reviewCount: 0 };
-        })
-      );
-      const sortedBundles = sortBundlesWithAlphaBetaGamma(bundlesWithRatings);
-      setBundles(sortedBundles);
+        }
+      }
+
+      const bundlesWithRatings = (data || []).map((bundle) => {
+        const stats = reviewMap.get(bundle.id);
+        if (stats && stats.count > 0) {
+          return { ...bundle, averageRating: stats.sum / stats.count, reviewCount: stats.count };
+        }
+        return { ...bundle, reviewCount: 0 };
+      });
+      setBundles(bundlesWithRatings);
     } catch (error) {
       console.error('Error loading bundles:', error);
     } finally {
@@ -129,6 +165,167 @@ export default function Bundles() {
     );
   };
 
+  const lowestPrice = useMemo(() => {
+    if (bundles.length === 0) return null;
+    const min = Math.min(...bundles.map((b) => Number(b.price) || 0));
+    return Number.isFinite(min) ? min : null;
+  }, [bundles]);
+
+  const budgetCounts = useMemo(() => {
+    const counts = { all: bundles.length, under200: 0, range200to399: 0, over400: 0 };
+    for (const b of bundles) {
+      const effectivePrice = (Number(b.price) || 0) / splitCount;
+      if (effectivePrice < 200) counts.under200 += 1;
+      else if (effectivePrice < 400) counts.range200to399 += 1;
+      else counts.over400 += 1;
+    }
+    return counts;
+  }, [bundles, splitCount]);
+
+  const displayedBundles = useMemo(() => {
+    const filtered = bundles.filter((b) => {
+      const effectivePrice = (Number(b.price) || 0) / splitCount;
+      if (budgetFilter === 'under200') return effectivePrice < 200;
+      if (budgetFilter === '200to399') return effectivePrice >= 200 && effectivePrice < 400;
+      if (budgetFilter === '400plus') return effectivePrice >= 400;
+      return true;
+    });
+
+    if (sortBy === 'popular') return sortBundlesWithAlphaBetaGamma(filtered);
+    if (sortBy === 'price_desc') return sortBundlesByPriceDesc(filtered);
+    return sortBundlesByPriceAsc(filtered);
+  }, [bundles, budgetFilter, sortBy, splitCount]);
+
+  const renderCatalogControls = () => {
+    const filterTabs: { id: BudgetFilter; label: string; count: number }[] = [
+      { id: 'all', label: 'All Packs', count: budgetCounts.all },
+      { id: 'under200', label: 'Under GH₵200', count: budgetCounts.under200 },
+      { id: '200to399', label: 'GH₵200 – 399', count: budgetCounts.range200to399 },
+      { id: '400plus', label: 'GH₵400+ Full Month', count: budgetCounts.over400 },
+    ];
+
+    return (
+      <div className="mb-8 bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-300 mr-1">
+              <Filter size={14} className="text-emerald-400" />
+              {splitCount > 1 ? `Per-Person Budget (${splitCount}x Split):` : 'Filter by Budget:'}
+            </span>
+            {filterTabs.map((tab) => {
+              const active = budgetFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setBudgetFilter(tab.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 border ${
+                    active
+                      ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-md shadow-emerald-500/20'
+                      : 'bg-slate-800/80 text-slate-300 border-white/10 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] ${
+                      active ? 'bg-slate-950/20 text-slate-950' : 'bg-white/10 text-slate-400'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {lowestPrice !== null && (
+            <div className="inline-flex items-center gap-2 self-start lg:self-auto px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold">
+              <Sparkles size={14} className="text-emerald-400" />
+              <span>
+                {splitCount > 1
+                  ? `From GH₵ ${Math.ceil(lowestPrice / splitCount)} / person (${splitCount} roommates)`
+                  : `Packs starting from GH₵ ${lowestPrice.toFixed(0)}`}
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-white/10">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-300 mr-1">
+              <Users size={14} className="text-blue-400" />
+              Roommate Split Preview:
+            </span>
+            {([1, 2, 3, 4] as const).map((n) => {
+              const active = splitCount === n;
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setSplitCount(n)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition border ${
+                    active
+                      ? 'bg-blue-500 text-white border-blue-400 shadow-sm shadow-blue-500/30'
+                      : 'bg-slate-800/70 text-slate-300 border-white/10 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  {n === 1 ? 'Solo' : `${n} Roommates`}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <ArrowUpDown size={14} className="text-slate-400" />
+            <label htmlFor="bundle-sort" className="text-xs font-semibold text-slate-400">
+              Sort:
+            </label>
+            <select
+              id="bundle-sort"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              className="bg-slate-800 border border-white/15 text-white text-xs font-bold rounded-lg px-2.5 py-1.5 outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              <option value="price_asc">Lowest Price First</option>
+              <option value="popular">Popular (Alpha / Beta / Gamma)</option>
+              <option value="price_desc">Highest Price First</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderEmptyFilterState = () => (
+    <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-10 text-center mb-16 space-y-4">
+      <ShoppingCart className="w-11 h-11 text-slate-500 mx-auto" />
+      <div>
+        <p className="text-white text-lg font-bold">No single-buyer packs match that budget filter right now</p>
+        <p className="text-slate-400 text-sm mt-1 max-w-xl mx-auto">
+          Switch back to all packages, or preview splitting a full-month box across roommates (or ask a parent/guardian to pay via SMS).
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+        <button
+          type="button"
+          onClick={() => setBudgetFilter('all')}
+          className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition"
+        >
+          Show All Packages ({bundles.length})
+        </button>
+        {budgetFilter === 'under200' && splitCount === 1 && (
+          <button
+            type="button"
+            onClick={() => setSplitCount(4)}
+            className="px-5 py-2.5 rounded-xl bg-blue-500/20 hover:bg-blue-500/30 border border-blue-400/40 text-blue-200 font-bold text-xs transition"
+          >
+            Preview 4-Roommate Split (Under GH₵200/person)
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
   const handleActionClick = (bundle: BundleWithRating, subscribe: boolean) => {
     if (bundle.is_customizable && bundle.customization_options && bundle.customization_options.length > 0) {
       setCustomizingBundle(bundle);
@@ -171,6 +368,10 @@ export default function Bundles() {
   // ── Public / Guest Card Renderer ──────────────────────────────────────────
   const renderPublicBundleCard = (bundle: BundleWithRating, idx: number) => {
     const price = Number(bundle.price);
+    const tierMeta = getBundleTierMeta(bundle);
+    const durationDays = Number(bundle.duration_days) > 0 ? Number(bundle.duration_days) : 30;
+    const perPersonPrice = price / splitCount;
+    const dailyCost = perPersonPrice / durationDays;
 
     return (
       <div
@@ -180,12 +381,9 @@ export default function Bundles() {
       >
         <div className="w-full bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden hover:border-emerald-500/50 hover:shadow-2xl hover:shadow-emerald-500/10 transition-all duration-300 flex flex-col relative">
           
-          {/* Dynamic Badge */}
-          <div className="absolute top-4 right-4 bg-gradient-to-r from-blue-500 to-emerald-500 text-white px-3 py-1 rounded-full text-xs font-bold z-10 shadow-lg">
-            {bundle.name === 'ALPHA' && '⭐ Premium Pack'}
-            {bundle.name === 'BETA' && '🔥 Most Popular'}
-            {bundle.name === 'GAMMA' && '💎 Best Value'}
-            {bundle.name !== 'ALPHA' && bundle.name !== 'BETA' && bundle.name !== 'GAMMA' && (bundle.is_customizable ? '✨ Customizable' : '⭐ Fresh Pick')}
+          {/* Dynamic Tier Badge */}
+          <div className={`absolute top-4 right-4 bg-gradient-to-r ${tierMeta.badgeGradient} text-white px-3 py-1 rounded-full text-xs font-bold z-10 shadow-lg`}>
+            {tierMeta.badge}
           </div>
 
           {/* Image Display */}
@@ -237,24 +435,43 @@ export default function Bundles() {
               </ul>
             </div>
 
-            {/* Price & Delivery Notice */}
-            <div className="mb-5 pb-5 border-b border-white/10 mt-auto flex items-end justify-between">
-              <div>
-                <p className="text-slate-400 text-[11px] uppercase tracking-wider font-semibold">Bundle Price</p>
-                <p className="text-3xl font-black text-white">
-                  GH₵ {price.toFixed(0)}
-                </p>
-                {Boolean(bundle.duration_days && bundle.duration_days > 0) && (
-                  <p className="text-[10px] text-emerald-400 font-medium mt-0.5">
-                    ~{bundle.duration_days} Days coverage
+            {/* Price, Daily Cost & Split Framing */}
+            <div className="mb-4 pb-4 border-b border-white/10 mt-auto space-y-2.5">
+              <div className="flex items-end justify-between">
+                <div>
+                  <p className="text-slate-400 text-[11px] uppercase tracking-wider font-semibold">
+                    {splitCount > 1 ? `Per Person (${splitCount} Roommates)` : 'Bundle Price'}
                   </p>
-                )}
+                  <p className="text-3xl font-black text-white">
+                    GH₵ {splitCount > 1 ? Math.ceil(perPersonPrice) : price.toFixed(0)}
+                  </p>
+                  <p className="text-[11px] text-emerald-400 font-semibold mt-0.5">
+                    ~GH₵ {dailyCost.toFixed(1)}/day · ~{durationDays} days coverage
+                    {splitCount > 1 ? ` (Full box GH₵ ${price.toFixed(0)})` : ''}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="text-[11px] text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded-md font-medium border border-emerald-500/20">
+                    Next-Day Drop
+                  </span>
+                </div>
               </div>
-              <div className="text-right">
-                <span className="text-[11px] text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded-md font-medium border border-emerald-500/20">
-                  Next-Day Drop
-                </span>
-              </div>
+
+              {price >= 400 && splitCount === 1 && (
+                <div className="bg-amber-500/10 border border-amber-500/25 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-amber-200">
+                  <span className="flex items-center gap-1.5 font-semibold">
+                    <Send size={12} className="text-amber-400 flex-shrink-0" />
+                    From GH₵ {Math.ceil(price / 4)}/person (4 roommates) or Ask Parent via SMS
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSplitCount(4)}
+                    className="text-[10px] font-bold text-amber-300 underline whitespace-nowrap hover:text-white"
+                  >
+                    Split 4x
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Action Buttons */}
@@ -279,7 +496,7 @@ export default function Bundles() {
                 to="/register"
                 className="w-full bg-white/10 hover:bg-white/15 text-slate-200 py-2 rounded-xl text-xs font-semibold text-center block transition border border-white/10"
               >
-                Sign up for Weekly Subscriptions
+                Sign up for Semester Plans (10% Off + Free Drop)
               </Link>
             </div>
 
@@ -329,7 +546,7 @@ export default function Bundles() {
                       Are you a student living on or near campus?
                     </h3>
                     <p className="text-sm text-slate-300 leading-relaxed max-w-2xl">
-                      Create a free account to unlock <strong className="text-emerald-400">automated weekly subscriptions</strong>, earn loyalty rewards on every meal, track live driver deliveries, and access exclusive reorder discounts.
+                      Create a free account to send <strong className="text-emerald-400">Direct Parent SMS payment links</strong>, lock <strong className="text-emerald-400">10% off + Free Delivery</strong> on 3-Drop Semester Plans, earn loyalty rewards, and track live deliveries.
                     </p>
                   </div>
                 </div>
@@ -351,6 +568,9 @@ export default function Bundles() {
               </div>
             </div>
 
+            {/* Budget Filters & Roommate Split Toolbar */}
+            {!loading && bundles.length > 0 && renderCatalogControls()}
+
             {/* Bundles Grid */}
             {loading ? (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 mb-16">
@@ -364,9 +584,11 @@ export default function Bundles() {
                 <p className="text-slate-300 text-lg font-semibold">No packages are currently live on the menu.</p>
                 <p className="text-slate-500 text-sm mt-1">Please check back shortly as the kitchen updates the weekly catalog.</p>
               </div>
+            ) : displayedBundles.length === 0 ? (
+              renderEmptyFilterState()
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 mb-16">
-                {bundles.map((bundle, idx) => renderPublicBundleCard(bundle, idx))}
+                {displayedBundles.map((bundle, idx) => renderPublicBundleCard(bundle, idx))}
               </div>
             )}
 
@@ -423,30 +645,38 @@ export default function Bundles() {
 
   return (
     <div>
-      <div className="mb-8">
+      <div className="mb-6">
         <h1 className="text-3xl font-bold text-white mb-2">Food Bundles</h1>
-        <p className="text-gray-400">Choose from our delicious meal bundles</p>
+        <p className="text-gray-400">Filter by your budget, preview Roommate Splits, or send any pack to your Parent / Sponsor via SMS.</p>
       </div>
+
+      {bundles.length > 0 && renderCatalogControls()}
 
       {bundles.length === 0 ? (
         <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-xl shadow-sm p-12 text-center">
           <p className="text-gray-400 text-lg">No bundles available at the moment</p>
         </div>
+      ) : displayedBundles.length === 0 ? (
+        renderEmptyFilterState()
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {bundles.map((bundle) => (
+          {displayedBundles.map((bundle) => {
+            const price = Number(bundle.price);
+            const tierMeta = getBundleTierMeta(bundle);
+            const durationDays = Number(bundle.duration_days) > 0 ? Number(bundle.duration_days) : 30;
+            const perPersonPrice = price / splitCount;
+            const dailyCost = perPersonPrice / durationDays;
+
+            return (
             <div
               key={bundle.id}
               className="group flex"
             >
               <div className="w-full bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden hover:border-emerald-500/50 hover:shadow-2xl hover:shadow-emerald-500/10 transition-all duration-300 flex flex-col relative">
                 
-                {/* Dynamic Badge */}
-                <div className="absolute top-4 right-4 bg-gradient-to-r from-blue-500 to-emerald-500 text-white px-3 py-1 rounded-full text-xs font-bold z-10 shadow-lg">
-                  {bundle.name === 'ALPHA' && '⭐ Premium Pack'}
-                  {bundle.name === 'BETA' && '🔥 Most Popular'}
-                  {bundle.name === 'GAMMA' && '💎 Best Value'}
-                  {bundle.name !== 'ALPHA' && bundle.name !== 'BETA' && bundle.name !== 'GAMMA' && (bundle.is_customizable ? '✨ Customizable' : '⭐ Fresh Pick')}
+                {/* Dynamic Tier Badge */}
+                <div className={`absolute top-4 right-4 bg-gradient-to-r ${tierMeta.badgeGradient} text-white px-3 py-1 rounded-full text-xs font-bold z-10 shadow-lg`}>
+                  {tierMeta.badge}
                 </div>
 
                 {/* Image Display */}
@@ -498,24 +728,43 @@ export default function Bundles() {
                     </ul>
                   </div>
 
-                  {/* Price & Delivery Notice */}
-                  <div className="mb-5 pb-5 border-b border-white/10 mt-auto flex items-end justify-between">
-                    <div>
-                      <p className="text-slate-400 text-[11px] uppercase tracking-wider font-semibold">Bundle Price</p>
-                      <p className="text-3xl font-black text-white">
-                        GH₵ {Number(bundle.price).toFixed(0)}
-                      </p>
-                      {Boolean(bundle.duration_days && bundle.duration_days > 0) && (
-                        <p className="text-[10px] text-emerald-400 font-medium mt-0.5">
-                          ~{bundle.duration_days} Days coverage
+                  {/* Price, Daily Cost & Split Framing */}
+                  <div className="mb-4 pb-4 border-b border-white/10 mt-auto space-y-2.5">
+                    <div className="flex items-end justify-between">
+                      <div>
+                        <p className="text-slate-400 text-[11px] uppercase tracking-wider font-semibold">
+                          {splitCount > 1 ? `Per Person (${splitCount} Roommates)` : 'Bundle Price'}
                         </p>
-                      )}
+                        <p className="text-3xl font-black text-white">
+                          GH₵ {splitCount > 1 ? Math.ceil(perPersonPrice) : price.toFixed(0)}
+                        </p>
+                        <p className="text-[11px] text-emerald-400 font-semibold mt-0.5">
+                          ~GH₵ {dailyCost.toFixed(1)}/day · ~{durationDays} days coverage
+                          {splitCount > 1 ? ` (Full box GH₵ ${price.toFixed(0)})` : ''}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[11px] text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded-md font-medium border border-emerald-500/20">
+                          Next-Day Drop
+                        </span>
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <span className="text-[11px] text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded-md font-medium border border-emerald-500/20">
-                        Next-Day Drop
-                      </span>
-                    </div>
+
+                    {price >= 400 && splitCount === 1 && (
+                      <div className="bg-amber-500/10 border border-amber-500/25 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-amber-200">
+                        <span className="flex items-center gap-1.5 font-semibold">
+                          <Send size={12} className="text-amber-400 flex-shrink-0" />
+                          From GH₵ {Math.ceil(price / 4)}/person (4 roommates) or Ask Parent via SMS
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSplitCount(4)}
+                          className="text-[10px] font-bold text-amber-300 underline whitespace-nowrap hover:text-white"
+                        >
+                          Split 4x
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Action Buttons */}
@@ -606,7 +855,8 @@ export default function Bundles() {
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

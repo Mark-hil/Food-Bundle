@@ -1,39 +1,55 @@
-import { Plus, Clock, CheckCircle, AlertCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Plus, Clock, CheckCircle, AlertCircle, MessageSquare } from 'lucide-react';
 import { Link } from '../../lib/navigation';
+import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../contexts/AuthContext';
+
+interface SupportTicket {
+  id: string;
+  subject: string;
+  category: string;
+  priority: string;
+  status: 'open' | 'in_progress' | 'resolved';
+  created_at: string;
+  updated_at: string;
+}
 
 export default function SupportTickets() {
-  const tickets = [
-    {
-      id: '#TIC-001',
-      subject: 'Order not delivered on time',
-      status: 'open',
-      created: 'April 5, 2026',
-      updated: 'April 7, 2026'
-    },
-    {
-      id: '#TIC-002',
-      subject: 'Missing items in order',
-      status: 'resolved',
-      created: 'April 2, 2026',
-      updated: 'April 3, 2026'
-    },
-    {
-      id: '#TIC-003',
-      subject: 'Payment issue with mobile money',
-      status: 'in_progress',
-      created: 'April 1, 2026',
-      updated: 'April 6, 2026'
-    }
-  ];
+  const { user } = useAuth();
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!user) return;
+    const loadTickets = async () => {
+      try {
+        setLoading(true);
+        const { data, error: fetchErr } = await supabase
+          .from('support_tickets')
+          .select('id, subject, category, priority, status, created_at, updated_at')
+          .order('updated_at', { ascending: false });
+
+        if (fetchErr) throw fetchErr;
+        setTickets((data as SupportTicket[]) || []);
+      } catch (err: any) {
+        console.error('Error loading support tickets:', err);
+        setError(err.message || 'Failed to load support tickets.');
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadTickets();
+  }, [user]);
 
   const getStatusIcon = (status: string) => {
     switch (status) {
       case 'open':
-        return <AlertCircle className="text-amber-600" size={20} />;
+        return <AlertCircle className="text-amber-400" size={20} />;
       case 'in_progress':
-        return <Clock className="text-blue-600" size={20} />;
+        return <Clock className="text-blue-400" size={20} />;
       case 'resolved':
-        return <CheckCircle className="text-green-600" size={20} />;
+        return <CheckCircle className="text-emerald-400" size={20} />;
       default:
         return null;
     }
@@ -42,68 +58,94 @@ export default function SupportTickets() {
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'open':
-        return 'bg-amber-100 text-amber-800';
+        return 'bg-amber-500/15 text-amber-300 border border-amber-500/30';
       case 'in_progress':
-        return 'bg-blue-100 text-blue-800';
+        return 'bg-blue-500/15 text-blue-300 border border-blue-500/30';
       case 'resolved':
-        return 'bg-green-100 text-green-800';
+        return 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
       default:
-        return '';
+        return 'bg-white/10 text-slate-300 border border-white/10';
     }
   };
 
+  const formatDate = (iso: string) =>
+    new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
   return (
     <div className="space-y-8">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-bold text-slate-900">Support Tickets</h1>
-          <p className="text-slate-600 mt-2">View and manage your support requests</p>
+          <h1 className="text-3xl sm:text-4xl font-bold text-white">Support Tickets</h1>
+          <p className="text-slate-400 mt-2">View and track your support requests with our team</p>
         </div>
         <Link
           to="/support/new"
-          className="flex items-center gap-2 bg-blue-600 text-white px-6 py-3 rounded-lg font-semibold hover:bg-blue-700 transition"
+          className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-blue-500 to-emerald-500 text-white px-5 py-3 rounded-xl font-bold hover:shadow-lg hover:shadow-emerald-500/20 transition text-sm"
         >
-          <Plus size={20} /> New Ticket
+          <Plus size={18} /> New Ticket
         </Link>
       </div>
 
-      <div className="space-y-4">
-        {tickets.length > 0 ? (
-          tickets.map(ticket => (
+      {error && (
+        <div className="p-4 rounded-xl bg-red-500/15 border border-red-500/30 text-red-200 text-sm">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="flex justify-center items-center py-16">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-emerald-400"></div>
+        </div>
+      ) : tickets.length === 0 ? (
+        <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl p-12 text-center space-y-4">
+          <MessageSquare className="w-12 h-12 text-slate-500 mx-auto" />
+          <div>
+            <h3 className="text-lg font-bold text-white">No Support Tickets Yet</h3>
+            <p className="text-slate-400 text-sm mt-1">
+              Have an issue with an order, delivery, or Mobile Money payment? Open a ticket and our support desk will assist you.
+            </p>
+          </div>
+          <Link
+            to="/support/new"
+            className="inline-flex items-center gap-2 bg-gradient-to-r from-blue-500 to-emerald-500 text-white px-6 py-2.5 rounded-xl font-bold text-sm"
+          >
+            <Plus size={16} /> Create Your First Ticket
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {tickets.map((ticket) => (
             <Link
               key={ticket.id}
               to={`/support/${ticket.id}`}
-              className="bg-white rounded-lg shadow-sm p-6 hover:shadow-md transition block"
+              className="block bg-white/5 backdrop-blur-xl border border-white/10 hover:border-emerald-500/40 rounded-2xl p-6 transition"
             >
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
-                    {getStatusIcon(ticket.status)}
-                    <h3 className="font-bold text-slate-900">{ticket.subject}</h3>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-4">
+                  <div className="mt-0.5">{getStatusIcon(ticket.status)}</div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <span className="text-xs font-mono text-slate-400">
+                        #TIC-{ticket.id.slice(0, 6).toUpperCase()}
+                      </span>
+                      <span className="text-xs uppercase font-bold text-blue-300 bg-blue-500/10 border border-blue-500/20 px-2 py-0.5 rounded-md">
+                        {ticket.category}
+                      </span>
+                    </div>
+                    <h3 className="text-lg font-bold text-white">{ticket.subject}</h3>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Opened {formatDate(ticket.created_at)} · Updated {formatDate(ticket.updated_at)}
+                    </p>
                   </div>
-                  <p className="text-slate-600 text-sm">Ticket {ticket.id}</p>
                 </div>
-                <div className="text-right">
-                  <span className={`inline-block px-3 py-1 rounded-full text-sm font-semibold mb-2 ${getStatusColor(ticket.status)}`}>
-                    {ticket.status.replace('_', ' ').charAt(0).toUpperCase() + ticket.status.slice(1).replace('_', ' ')}
-                  </span>
-                  <p className="text-slate-600 text-sm">Updated {ticket.updated}</p>
-                </div>
+                <span className={`px-3 py-1 rounded-full text-xs font-bold self-start sm:self-center capitalize ${getStatusColor(ticket.status)}`}>
+                  {ticket.status.replace('_', ' ')}
+                </span>
               </div>
             </Link>
-          ))
-        ) : (
-          <div className="bg-slate-50 border-2 border-dashed border-slate-300 rounded-lg p-12 text-center">
-            <p className="text-slate-600 mb-4">No support tickets yet</p>
-            <Link
-              to="/support/new"
-              className="inline-block bg-blue-600 text-white px-8 py-3 rounded-lg font-semibold hover:bg-blue-700 transition"
-            >
-              Create Your First Ticket
-            </Link>
-          </div>
-        )}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

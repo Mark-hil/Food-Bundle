@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { supabase, Bundle } from '../lib/supabase';
-import { notifyOrderSms } from '../lib/smsUtils';
+import { notifyOrderSms, sendGuardianSponsorSms, formatGhanaWhatsAppPhone } from '../lib/smsUtils';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from '../lib/navigation';
 import { 
@@ -20,7 +20,12 @@ import {
   Tag, 
   Coins, 
   PackageCheck,
-  Truck
+  Truck,
+  Users,
+  Send,
+  Copy,
+  HeartHandshake,
+  X
 } from 'lucide-react';
 import { Link } from '../lib/navigation';
 import LocationZoneSelector, { DeliveryZone } from '../components/checkout/LocationZoneSelector';
@@ -58,12 +63,13 @@ export default function Checkout() {
   const [isSubscription, setIsSubscription] = useState(false);
   const [deliveryFee, setDeliveryFee] = useState(10);
   const [freeDeliveryThreshold, setFreeDeliveryThreshold] = useState(700);
-  const [subFoodDiscountPercent, setSubFoodDiscountPercent] = useState(40);
-  const [subDeliveryDiscountPercent, setSubDeliveryDiscountPercent] = useState(20);
+  const [subFoodDiscountPercent, setSubFoodDiscountPercent] = useState(10);
+  const [subDeliveryDiscountPercent, setSubDeliveryDiscountPercent] = useState(100);
   const [loyaltyEarnStepAmount, setLoyaltyEarnStepAmount] = useState(10);
   const [loyaltyEarnStepPoints, setLoyaltyEarnStepPoints] = useState(10);
   const [loyaltyRedemptionRatio, setLoyaltyRedemptionRatio] = useState(100);
   const [loyaltyMinPointsToRedeem, setLoyaltyMinPointsToRedeem] = useState(500);
+  const [hasStoreCreditHistory, setHasStoreCreditHistory] = useState(false);
   const [customItems, setCustomItems] = useState<string[]>([]);
   const [ambassadorPerks, setAmbassadorPerks] = useState<{
     confirmedOrders: number;
@@ -85,6 +91,21 @@ export default function Checkout() {
   const [selectedZoneId, setSelectedZoneId] = useState<string>('');
   const [roomOrLandmark, setRoomOrLandmark] = useState<string>('');
   const [isCustomAddress, setIsCustomAddress] = useState<boolean>(false);
+
+  // Semester Food Management: Roommate Split & Parent/Sponsor Payment Link State
+  const [roommateCount, setRoommateCount] = useState<number>(1);
+  const [sponsorOrderModal, setSponsorOrderModal] = useState<{
+    orderId: string;
+    paymentUrl: string;
+    whatsappText: string;
+    bundleName: string;
+    totalAmount: number;
+    studentName: string;
+  } | null>(null);
+  const [guardianPhone, setGuardianPhone] = useState<string>('');
+  const [sendingGuardianSms, setSendingGuardianSms] = useState<boolean>(false);
+  const [guardianSmsFeedback, setGuardianSmsFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [copiedSponsorLink, setCopiedSponsorLink] = useState(false);
 
   const { user, profile } = useAuth();
   const navigate = useNavigate();
@@ -221,8 +242,8 @@ export default function Checkout() {
           setDeliveryFee(Number(data.delivery_charge));
         }
         setFreeDeliveryThreshold(Number(data.free_delivery_threshold || 700));
-        setSubFoodDiscountPercent(Number(data.subscription_food_discount_percent || 40));
-        setSubDeliveryDiscountPercent(Number(data.subscription_delivery_discount_percent || 20));
+        setSubFoodDiscountPercent(Number(data.subscription_food_discount_percent ?? 10));
+        setSubDeliveryDiscountPercent(Number(data.subscription_delivery_discount_percent ?? 100));
         setLoyaltyEarnStepAmount(Number(data.loyalty_earn_step_amount || 10));
         setLoyaltyEarnStepPoints(Number(data.loyalty_earn_step_points || 10));
         setLoyaltyRedemptionRatio(Number(data.loyalty_redemption_ratio || 100));
@@ -256,17 +277,29 @@ export default function Checkout() {
   const loadLoyaltyPoints = async () => {
     if (!user) return;
     try {
-      const { data, error } = await supabase
-        .from('loyalty_points')
-        .select('balance')
-        .eq('student_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      const [balRes, creditRes] = await Promise.all([
+        supabase
+          .from('loyalty_points')
+          .select('balance')
+          .eq('student_id', user.id)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from('loyalty_points')
+          .select('id')
+          .eq('student_id', user.id)
+          .ilike('reference', 'Commission Store Credit%')
+          .limit(1)
+          .maybeSingle(),
+      ]);
 
-      if (error) throw error;
-      if (data?.balance) {
-        setLoyaltyPoints(Math.floor(data.balance));
+      if (balRes.error) throw balRes.error;
+      if (balRes.data?.balance) {
+        setLoyaltyPoints(Math.floor(balRes.data.balance));
+      }
+      if (creditRes.data?.id) {
+        setHasStoreCreditHistory(true);
       }
     } catch (error) {
       console.error('Error loading loyalty points:', error);
@@ -276,31 +309,8 @@ export default function Checkout() {
   const loadAmbassadorPerks = async () => {
     if (!user) return;
     try {
-      const { data: prof } = await supabase
-        .from('profiles')
-        .select('referral_code')
-        .eq('id', user.id)
-        .maybeSingle();
-
-      const code = prof?.referral_code?.trim().toUpperCase();
-      if (!code) return;
-
-      const [promoRes, regCountRes, guestCountRes, settingsRes] = await Promise.all([
-        supabase
-          .from('promo_codes')
-          .select('is_official_ambassador, claimed_milestones, description')
-          .eq('code', code)
-          .maybeSingle(),
-        supabase
-          .from('orders')
-          .select('id', { count: 'exact', head: true })
-          .eq('promo_code', code)
-          .not('status', 'in', '("pending","cancelled")'),
-        supabase
-          .from('guest_orders')
-          .select('id', { count: 'exact', head: true })
-          .eq('promo_code', code)
-          .not('status', 'in', '("pending","cancelled")'),
+      const [summaryRes, settingsRes] = await Promise.all([
+        supabase.rpc('get_my_referral_summary'),
         supabase
           .from('system_settings')
           .select('referral_free_addon_min_orders, referral_free_delivery_min_orders, referral_enable_free_addon, referral_enable_vip_free_delivery')
@@ -308,12 +318,17 @@ export default function Checkout() {
           .maybeSingle(),
       ]);
 
-      const confirmedOrders = (regCountRes.count || 0) + (guestCountRes.count || 0);
-      const isOfficial =
-        Boolean(promoRes.data?.is_official_ambassador) ||
-        String(promoRes.data?.description || '').toLowerCase().startsWith('campus ambassador');
-      const claimed: string[] = Array.isArray(promoRes.data?.claimed_milestones)
-        ? promoRes.data.claimed_milestones
+      const summary = summaryRes.data as any;
+      if (!summary) return;
+
+      if (summary.has_store_credit_history) {
+        setHasStoreCreditHistory(true);
+      }
+
+      const confirmedOrders = Number(summary.confirmed_orders || 0);
+      const isOfficial = Boolean(summary.is_official_ambassador);
+      const claimed: string[] = Array.isArray(summary.claimed_milestones)
+        ? summary.claimed_milestones
         : [];
 
       const addonMin = Number(settingsRes.data?.referral_free_addon_min_orders ?? 3);
@@ -343,53 +358,23 @@ export default function Checkout() {
     setPromoSuccess('');
 
     try {
-      const { data: promo, error } = await supabase
-        .from('promo_codes')
-        .select('*')
-        .eq('code', promoCode.toUpperCase())
-        .eq('is_active', true)
-        .maybeSingle();
+      const subtotal = Number(bundle!.price) * quantity * (isSubscription ? 3 : 1);
+      const { data: promoRes, error } = await supabase.rpc('validate_promo_code', {
+        p_code: promoCode.trim(),
+        p_subtotal: subtotal,
+      });
 
       if (error) throw error;
 
-      if (!promo) {
-        setPromoError('Invalid or inactive promo code');
+      if (!promoRes?.valid) {
+        setPromoError(promoRes?.error || 'Invalid or inactive promo code');
         return;
       }
 
-      // Check expiration
-      if (promo.expires_at && new Date(promo.expires_at) < new Date()) {
-        setPromoError('This promo code has expired');
-        return;
-      }
-
-      // Check max uses
-      if (promo.max_uses && promo.current_uses >= promo.max_uses) {
-        setPromoError('This promo code has reached its usage limit');
-        return;
-      }
-
-      // Check minimum order amount
-      const subtotal = Number(bundle!.price) * quantity * (isSubscription ? 3 : 1);
-      if (promo.min_order_amount && subtotal < promo.min_order_amount) {
-        setPromoError(
-          `Minimum order amount of GH₵ ${promo.min_order_amount} required for this promo`
-        );
-        return;
-      }
-
-      // Calculate discount
-      let discount = 0;
-      if (promo.discount_type === 'percentage') {
-        discount = subtotal * (promo.discount_value / 100);
-      } else if (promo.discount_type === 'fixed') {
-        discount = promo.discount_value;
-      }
-      // Cap discount at subtotal
-      discount = Math.min(discount, subtotal);
+      const discount = Math.min(Number(promoRes.discount_amount || 0), subtotal);
 
       // Usage count is incremented atomically inside place_order RPC on submit
-      setAppliedPromoCode(promo.code);
+      setAppliedPromoCode(promoRes.code);
       setPromoDiscount(discount);
       setPromoSuccess(`Promo applied! You save GH₵ ${discount.toFixed(2)}`);
       setPromoCode('');
@@ -399,11 +384,13 @@ export default function Checkout() {
     }
   };
 
+  const effectiveMinPoints = hasStoreCreditHistory ? 0 : loyaltyMinPointsToRedeem;
+
   const applyLoyaltyPoints = () => {
-    if (loyaltyPoints < loyaltyMinPointsToRedeem) return;
+    if (loyaltyPoints <= 0 || loyaltyPoints < effectiveMinPoints) return;
     if (!usePoints) {
       setUsePoints(true);
-      const maxPoints = Math.min(loyaltyPoints, Math.floor((Number(bundle!.price) * quantity) / loyaltyRedemptionRatio) * loyaltyRedemptionRatio);
+      const maxPoints = Math.min(loyaltyPoints, Math.floor((Number(bundle!.price) * quantity * (isSubscription ? 3 : 1)) / loyaltyRedemptionRatio) * loyaltyRedemptionRatio);
       setPointsToUse(maxPoints);
       setPointsDiscount(maxPoints / loyaltyRedemptionRatio);
     } else {
@@ -421,8 +408,7 @@ export default function Checkout() {
     setPointsDiscount(maxDiscount);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const createOrderAndHandleMode = async (mode: 'pay_now' | 'ask_sponsor') => {
     if (!bundle || !user) return;
 
     setError('');
@@ -468,6 +454,7 @@ export default function Checkout() {
       if (isSubscription) notePrefixes.push('[SEMESTER SUBSCRIPTION: Delivery 1 of 3]');
       if (ambassadorPerks.hasPriorityPacking) notePrefixes.push('[VIP AMBASSADOR PRIORITY]');
       if (ambassadorPerks.hasUnclaimedFreeAddon) notePrefixes.push('[MILESTONE FREEBIE: Free Indomie/Gari/Sugar Add-on Pack]');
+      if (roommateCount > 1) notePrefixes.push(`[ROOMMATE SPLIT: ${roommateCount} Roommates]`);
       const finalOrderNotes = [...notePrefixes, notes.trim()].filter(Boolean).join(' ').trim() || null;
 
       const pickupPin = Math.floor(1000 + Math.random() * 9000).toString();
@@ -493,10 +480,6 @@ export default function Checkout() {
 
       if (rpcError) throw rpcError;
 
-      if (ambassadorPerks.hasUnclaimedFreeAddon) {
-        void supabase.rpc('claim_referral_milestone', { p_milestone_key: 'free_addon_3' });
-      }
-
       void notifyOrderSms({
         type: 'INSERT',
         isGuest: false,
@@ -509,12 +492,38 @@ export default function Checkout() {
         },
       });
 
+      if (mode === 'ask_sponsor') {
+        const paymentUrl = `${window.location.origin}/payment?order=${orderId}&sponsor=true`;
+        const studentName = profile?.full_name || 'Your student';
+        const coverageDays = (bundle.duration_days || 30) * quantity * (isSubscription ? 3 : 1);
+        const itemsPreview = (customItems.length > 0 ? customItems : bundle.items || []).slice(0, 6).join(', ');
+        // Use clean ASCII characters so no device or WhatsApp web view renders replacement symbols ()
+        const whatsappText = `Hi Mum/Dad, ${studentName} here!\n\nI've scheduled my campus hostel food restock on *Food Bundle* (${bundle.name}${isSubscription ? ' - 3-Month Semester Plan' : ''} - covers ~${coverageDays} days of staples including ${itemsPreview}).\n\n*Hostel Delivery:* ${computedAddress}\n*Total Amount:* GHS ${totalAmount.toFixed(2)}\n\nYou can view the package items and pay securely via Mobile Money here (no login needed):\n${paymentUrl}`;
+
+        setGuardianSmsFeedback(null);
+        setSponsorOrderModal({
+          orderId,
+          paymentUrl,
+          whatsappText,
+          bundleName: `${bundle.name}${isSubscription ? ' (3-Drop Semester Plan)' : ''}`,
+          totalAmount,
+          studentName,
+        });
+        setSubmitting(false);
+        return;
+      }
+
       navigate(`/payment?order=${orderId}`);
     } catch (error) {
       console.error('Error creating order:', error);
       setError('Failed to create order. Please try again.');
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await createOrderAndHandleMode('pay_now');
   };
 
   if (loading) {
@@ -838,7 +847,8 @@ export default function Checkout() {
                     </span>
                   </div>
                   <p className="text-[11px] text-gray-400">
-                    {loyaltyRedemptionRatio} points = GH₵ 1.00 instant discount. (Min {loyaltyMinPointsToRedeem} points).
+                    {loyaltyRedemptionRatio} points = GH₵ 1.00 instant discount.{' '}
+                    {hasStoreCreditHistory ? '(Store credit unlocked: no minimum).' : `(Min ${loyaltyMinPointsToRedeem} points).`}
                   </p>
                   <label className="flex items-center gap-2.5 cursor-pointer pt-1">
                     <input
@@ -846,7 +856,7 @@ export default function Checkout() {
                       id="usePoints"
                       checked={usePoints}
                       onChange={applyLoyaltyPoints}
-                      disabled={loyaltyPoints < loyaltyMinPointsToRedeem}
+                      disabled={loyaltyPoints <= 0 || loyaltyPoints < effectiveMinPoints}
                       className="w-4 h-4 text-purple-500 rounded border-gray-600 bg-slate-800 focus:ring-purple-500"
                     />
                     <span className="text-xs text-gray-300 font-medium">
@@ -1005,6 +1015,76 @@ export default function Checkout() {
               {submitting ? 'Creating Order...' : `Proceed to Payment • GH₵ ${totalAmount.toFixed(2)}`}
             </button>
 
+            {/* Ask Parent / Sponsor to Pay 1-Click Button */}
+            <button
+              type="button"
+              onClick={() => createOrderAndHandleMode('ask_sponsor')}
+              disabled={submitting}
+              className="w-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 font-bold py-3 px-4 rounded-xl transition flex items-center justify-center gap-2 text-xs disabled:opacity-50"
+            >
+              <HeartHandshake className="w-4 h-4 text-amber-400" />
+              <span>Ask Parent / Guardian to Pay (Send Direct SMS)</span>
+            </button>
+
+            {/* Roommate Split / Hostel Co-Buy Calculator */}
+            <div className="p-4 rounded-xl bg-blue-950/40 border border-blue-500/25 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold text-blue-300 flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-blue-400" />
+                  Split with Hostel Roommates
+                </span>
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4].map((num) => (
+                    <button
+                      key={num}
+                      type="button"
+                      onClick={() => setRoommateCount(num)}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold transition ${
+                        roommateCount === num
+                          ? 'bg-blue-500 text-white'
+                          : 'bg-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {num === 1 ? 'Solo' : `${num}x`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {roommateCount > 1 ? (
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between text-slate-200">
+                    <span>Each roommate pays ({roommateCount} people):</span>
+                    <span className="text-base font-black text-emerald-400">
+                      GH₵ {(totalAmount / roommateCount).toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>Daily food cost per roommate:</span>
+                    <span className="font-bold text-blue-300">
+                      ~GH₵ {(totalAmount / roommateCount / ((bundle.duration_days || 30) * quantity * (isSubscription ? 3 : 1))).toFixed(2)} / day
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const perPerson = (totalAmount / roommateCount).toFixed(2);
+                      const msg = `*Hostel Roommate Food Bundle Split (${bundle.name})*\n\nTotal Package: *GHS ${totalAmount.toFixed(2)}*\nSplit by ${roommateCount} Roommates: *GHS ${perPerson} each*\nIncludes: ${(bundle.items || []).slice(0, 6).join(', ')}\n\nLet's pool our MoMo and order our monthly hostel stock today!`;
+                      window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+                    }}
+                    className="w-full py-1.5 px-3 rounded-lg bg-blue-500/20 hover:bg-blue-500/30 text-blue-200 border border-blue-400/30 font-bold text-[11px] flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Send className="w-3 h-3" />
+                    Share Split Breakdown to Roommate WhatsApp
+                  </button>
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-400">
+                  Cooking with roommates? Tap <strong>2x, 3x, or 4x</strong> above to calculate each roommate&apos;s share!
+                </p>
+              )}
+            </div>
+
             {/* Included Items Details */}
             <div className="pt-4 border-t border-white/10">
               <p className="text-xs font-bold text-gray-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
@@ -1072,6 +1152,150 @@ export default function Checkout() {
           </div>
         </div>
       </div>
+
+      {/* Parent / Sponsor Payment Link Modal */}
+      {sponsorOrderModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-amber-500/40 rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-5 animate-in fade-in">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                  <HeartHandshake className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-extrabold text-white">Send Payment Link to Parent / Guardian</h3>
+                  <p className="text-xs text-slate-400">
+                    Enter your parent or guardian&apos;s phone number below to send the payment link straight to their phone via SMS.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSponsorOrderModal(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Guardian Phone Number Input */}
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-amber-200 uppercase tracking-wider">
+                Parent / Guardian Phone Number
+              </label>
+              <div className="relative">
+                <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="tel"
+                  value={guardianPhone}
+                  onChange={(e) => {
+                    setGuardianPhone(e.target.value);
+                    setGuardianSmsFeedback(null);
+                  }}
+                  placeholder="e.g. 0244 123 456"
+                  className="w-full pl-10 pr-4 py-3 bg-slate-950 border border-amber-500/40 rounded-xl text-sm font-bold text-white placeholder-slate-500 focus:ring-2 focus:ring-amber-500 outline-none"
+                  autoFocus
+                />
+              </div>
+              <p className="text-[11px] text-slate-400">
+                They will receive a direct FoodBundle SMS with the link to inspect your items and pay GHS {sponsorOrderModal.totalAmount.toFixed(2)} via Mobile Money.
+              </p>
+            </div>
+
+            {guardianSmsFeedback && (
+              <div
+                className={`p-3.5 rounded-xl border text-xs font-bold ${
+                  guardianSmsFeedback.type === 'success'
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                    : 'bg-red-500/15 border-red-500/40 text-red-300'
+                }`}
+              >
+                {guardianSmsFeedback.text}
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              {/* Primary Action: Direct SMS to Guardian */}
+              <button
+                type="button"
+                disabled={sendingGuardianSms}
+                onClick={async () => {
+                  if (!guardianPhone.trim() || guardianPhone.replace(/\D/g, '').length < 9) {
+                    setGuardianSmsFeedback({
+                      type: 'error',
+                      text: 'Please enter a valid 10-digit phone number for your parent or guardian.',
+                    });
+                    return;
+                  }
+                  setSendingGuardianSms(true);
+                  setGuardianSmsFeedback(null);
+                  const res = await sendGuardianSponsorSms({
+                    guardianPhone: guardianPhone.trim(),
+                    orderId: sponsorOrderModal.orderId,
+                  });
+                  setSendingGuardianSms(false);
+                  if (res.success) {
+                    setGuardianSmsFeedback({
+                      type: 'success',
+                      text: `Payment link sent straight to ${guardianPhone.trim()} via SMS! As soon as they approve Mobile Money, your order will confirm automatically.`,
+                    });
+                  } else {
+                    setGuardianSmsFeedback({
+                      type: 'error',
+                      text: res.error || 'Could not send SMS. Please check the number or copy the link below.',
+                    });
+                  }
+                }}
+                className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-emerald-500 hover:from-amber-400 hover:to-emerald-400 text-slate-950 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition disabled:opacity-50"
+              >
+                <Send className="w-4 h-4" />
+                {sendingGuardianSms ? 'Sending Direct SMS...' : 'Send Payment Link Straight via SMS'}
+              </button>
+
+              {/* Secondary Action: Send directly to Guardian's WhatsApp Number or Copy Link */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(sponsorOrderModal.paymentUrl);
+                    setCopiedSponsorLink(true);
+                    setTimeout(() => setCopiedSponsorLink(false), 2500);
+                  }}
+                  className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  {copiedSponsorLink ? 'Link Copied!' : 'Copy Payment Link'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const formattedWa = guardianPhone.trim()
+                      ? formatGhanaWhatsAppPhone(guardianPhone.trim())
+                      : '';
+                    const waUrl = formattedWa
+                      ? `https://api.whatsapp.com/send?phone=${formattedWa}&text=${encodeURIComponent(sponsorOrderModal.whatsappText)}`
+                      : `https://api.whatsapp.com/send?text=${encodeURIComponent(sponsorOrderModal.whatsappText)}`;
+                    window.open(waUrl, '_blank', 'noopener,noreferrer');
+                  }}
+                  className="py-2.5 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Send via WhatsApp
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => navigate(`/payment?order=${sponsorOrderModal.orderId}`)}
+                className="w-full py-2 px-4 rounded-xl text-slate-400 hover:text-white text-xs font-semibold transition"
+              >
+                Or continue to pay yourself →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
