@@ -41,6 +41,7 @@ export async function notifyOrderSms(params: {
 export async function sendGuardianSponsorSms(params: {
   guardianPhone: string;
   orderId?: string;
+  guestOrderId?: string;
   bundleId?: string;
   studentName?: string;
   bundleName?: string;
@@ -53,6 +54,7 @@ export async function sendGuardianSponsorSms(params: {
         type: 'SPONSOR_PAYMENT_REQUEST',
         guardian_phone: params.guardianPhone,
         order_id: params.orderId,
+        guest_order_id: params.guestOrderId,
         bundle_id: params.bundleId,
         student_name: params.studentName,
         bundle_name: params.bundleName,
